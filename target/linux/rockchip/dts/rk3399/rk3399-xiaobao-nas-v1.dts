@@ -544,7 +544,13 @@
 
 &pcie_phy {
 	status = "okay";
-	drive-impedance-ohm = <50>;
+	/*
+	 * The factory 5.4 dtb carries "drive-impedance-ohm = <50>" here, but
+	 * mainline's phy-rockchip-pcie.c reads nothing besides the "phy"
+	 * reset, the "refclk" clock and #phy-cells - drive-impedance-ohm is
+	 * an eMMC PHY property (phy-rockchip-emmc.c). Keep it out so it does
+	 * not look like it tunes anything.
+	 */
 };
 
 &pcie0 {
