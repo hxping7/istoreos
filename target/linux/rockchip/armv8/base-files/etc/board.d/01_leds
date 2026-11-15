@@ -9,8 +9,7 @@ board_config_update
 
 case $board in
 codinge,xiaobao-nas-v1|rockchip,rk3399-beiqi)
-	ucidef_set_led_default "power" "POWER" "system_led1" "1"
-	ucidef_set_led_netdev "lan" "LAN" "system_led2" "eth0"
+	ucidef_set_led_default "power" "POWER" "system_led" "1"
 	;;
 cyber,cyber3588-aib)
 	ucidef_set_led_netdev "wan" "WAN" "blue:status" "eth0"

@@ -155,16 +155,17 @@
 		pinctrl-names = "default";
 		pinctrl-0 = <&leds_pins>;
 
-		led1: system-led1 {
+		led_power: system-led {
 			gpios = <&gpio0 RK_PA2 GPIO_ACTIVE_HIGH>;
-			label = "system_led1";
+			label = "system_led";
 			retain-state-suspended;
 			default-state = "on";
 		};
 
-		led2: system-led2 {
+		/* second GPIO is the "init key" indicator, not a second LED */
+		led_init: system-init-key {
 			gpios = <&gpio2 RK_PA5 GPIO_ACTIVE_HIGH>;
-			label = "system_led2";
+			label = "system_init_key";
 			retain-state-suspended;
 			default-state = "off";
 		};
@@ -549,6 +550,13 @@
 &pcie0 {
 	ep-gpios = <&gpio1 RK_PB5 GPIO_ACTIVE_HIGH>;
 	num-lanes = <4>;
+	/*
+	 * The factory firmware caps the link at Gen1 and disables ASPM L0s.
+	 * pcie-rockchip-host.c defaults to Gen2 when max-link-speed is absent,
+	 * which makes the SATA controller fail to train on this board.
+	 */
+	max-link-speed = <1>;
+	aspm-no-l0s;
 	pinctrl-names = "default";
 	pinctrl-0 = <&pcie_clkreqnb_cpm &fn8274_en_h>;
 	status = "okay";

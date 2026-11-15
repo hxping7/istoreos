@@ -67,17 +67,15 @@ define Build/boot-script-legacy
 endef
 
 ### Xiaobao NAS image ###
-# The board keeps U-Boot in SPI NOR. Unlike pine64-img, do not write a
-# u-boot-rockchip.bin into the eMMC image. Keep a 32 MiB reserved area so
-# the partition layout matches the factory firmware (p1 boot, p2 rootfs,
-# p3 2 GiB data placeholder).
+# The board keeps U-Boot in SPI NOR, so unlike pine64-img there is no
+# u-boot-rockchip.bin to be written into the eMMC image. The partition
+# layout is hard coded in gen_image_xiaobao.sh to match the factory
+# firmware exactly (p1 /boot @32M/128M, p2 rootfs @192M/256M,
+# p3 data @480M/2048M), which keeps sysupgrade from rewriting the whole
+# disk and lets the stock image be restored the same way.
 define Build/xiaobao-img
-	SIGNATURE="$(IMG_PART_SIGNATURE)" \
-	PARTOFFSET=32M $(SCRIPT_DIR)/gen_image_generic.sh \
-		$@ \
-		$(CONFIG_TARGET_KERNEL_PARTSIZE) $@.boot \
-		$(CONFIG_TARGET_ROOTFS_PARTSIZE) $(IMAGE_ROOTFS) \
-		1024
+	sh $(TOPDIR)/target/linux/rockchip/image/gen_image_xiaobao.sh \
+		$@ $@.boot $(IMAGE_ROOTFS) $(IMG_PART_SIGNATURE)
 endef
 
 ### Devices ###
