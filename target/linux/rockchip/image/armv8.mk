@@ -328,7 +328,7 @@ define Device/codinge_xiaobao-nas-v1
   SUPPORTED_DEVICES := codinge,xiaobao-nas-v1 rockchip,rk3399-beiqi
   BOOT_SCRIPT := rk3399-xiaobao
   DEVICE_PACKAGES := kmod-ata-ahci kmod-hwmon-pwmfan kmod-thermal kmod-iio-rockchip-saradc
-  IMAGE/sysupgrade.img.gz = boot-common-legacy | boot-script-legacy $$(BOOT_SCRIPT) | xiaobao-img | gzip | append-metadata
+  IMAGE/sysupgrade.img.gz = boot-common-legacy | boot-script-legacy $$(BOOT_SCRIPT) | xiaobao-boot-dtb | xiaobao-img | gzip | append-metadata
 endef
 TARGET_DEVICES += codinge_xiaobao-nas-v1
 

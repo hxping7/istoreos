@@ -67,6 +67,18 @@ define Build/boot-script-legacy
 endef
 
 ### Xiaobao NAS image ###
+# boot-common-legacy leaves /boot/rockchip.dtb as a symlink to rockchip0.dtb,
+# a leftover of the boards that ship several DTBs. U-Boot's ext4 driver does
+# follow fast symlinks (ext4fs_read_symlink() in fs/ext4/ext4_common.c), but
+# the factory /boot holds a single regular file, so materialise the copy and
+# drop the numbered original: one less thing the boot chain has to resolve,
+# and /boot ends up looking exactly like the factory one.
+define Build/xiaobao-boot-dtb
+	rm -f $@.boot/rockchip.dtb
+	$(CP) $@.boot/rockchip0.dtb $@.boot/rockchip.dtb
+	rm -f $@.boot/rockchip0.dtb
+endef
+
 # The board keeps U-Boot in SPI NOR, so unlike pine64-img there is no
 # u-boot-rockchip.bin to be written into the eMMC image. The partition
 # layout is hard coded in gen_image_xiaobao.sh to match the factory
@@ -75,7 +87,7 @@ endef
 # disk and lets the stock image be restored the same way.
 define Build/xiaobao-img
 	sh $(TOPDIR)/target/linux/rockchip/image/gen_image_xiaobao.sh \
-		$@ $@.boot $(IMAGE_ROOTFS) $(IMG_PART_SIGNATURE)
+		$@ $@.boot $(IMAGE_ROOTFS)
 endef
 
 ### Devices ###
