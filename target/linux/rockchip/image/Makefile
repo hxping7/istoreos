@@ -66,6 +66,20 @@ define Build/boot-script-legacy
 	mkimage -A arm -O linux -T script -C none -a 0 -e 0 -d legacy/$(if $(1),$(1),default).bootscript $@.boot/boot.scr
 endef
 
+### Xiaobao NAS image ###
+# The board keeps U-Boot in SPI NOR. Unlike pine64-img, do not write a
+# u-boot-rockchip.bin into the eMMC image. Keep a 32 MiB reserved area so
+# the partition layout matches the factory firmware (p1 boot, p2 rootfs,
+# p3 2 GiB data placeholder).
+define Build/xiaobao-img
+	SIGNATURE="$(IMG_PART_SIGNATURE)" \
+	PARTOFFSET=32M $(SCRIPT_DIR)/gen_image_generic.sh \
+		$@ \
+		$(CONFIG_TARGET_KERNEL_PARTSIZE) $@.boot \
+		$(CONFIG_TARGET_ROOTFS_PARTSIZE) $(IMAGE_ROOTFS) \
+		1024
+endef
+
 ### Devices ###
 define Device/Default
   PROFILES := Default

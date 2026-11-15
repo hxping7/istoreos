@@ -313,4 +313,23 @@ define Device/xunlong_orangepi-r1-plus-lts
 endef
 TARGET_DEVICES += xunlong_orangepi-r1-plus-lts
 
+# Xiaobao NAS v1 (RK3399)
+#
+# The board dts is not in the upstream kernel, and the factory U-Boot lives
+# in the on-board SPI NOR. It boots a bare Image plus a standalone
+# rockchip.dtb from the eMMC boot partition, so use the legacy boot chain
+# instead of the FIT/bootm path used by the upstream-dts RK3399 boards.
+define Device/codinge_xiaobao-nas-v1
+  DEVICE_VENDOR := Codinge
+  DEVICE_MODEL := Xiaobao NAS v1
+  SOC := rk3399
+  $(call Device/Legacy,$(1))
+  DEVICE_DTS := rk3399/rk3399-xiaobao-nas-v1
+  SUPPORTED_DEVICES := codinge,xiaobao-nas-v1 rockchip,rk3399-beiqi
+  BOOT_SCRIPT := rk3399-xiaobao
+  DEVICE_PACKAGES := kmod-ata-ahci kmod-hwmon-pwmfan kmod-thermal kmod-iio-rockchip-saradc
+  IMAGE/sysupgrade.img.gz = boot-common-legacy | boot-script-legacy $$(BOOT_SCRIPT) | xiaobao-img | gzip | append-metadata
+endef
+TARGET_DEVICES += codinge_xiaobao-nas-v1
+
 include legacy.mk
