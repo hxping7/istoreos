@@ -69,6 +69,10 @@ rockchip_setup_interfaces()
 		ucidef_add_switch "switch0" \
 			"3:wan" "2:lan" "1:lan" "0:lan" "6t@eth0"
 		;;
+	codinge,xiaobao-nas-v1|rockchip,rk3399-beiqi)
+		# single GMAC port: LAN only, get address via DHCP
+		ucidef_set_interface_lan 'eth0' 'dhcp'
+		;;
 	*)
 		ucidef_set_interface_lan 'eth0' 'dhcp'
 		;;
