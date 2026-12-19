@@ -95,8 +95,31 @@ upgrade_opkg_distfeeds() {
 	sed -E 's# https?://.*/releases/#'"$userrepo"'#g' /rom/etc/opkg/distfeeds.conf >> /etc/opkg/distfeeds.conf
 }
 
+# apk (24.10 apk-baseline) post-upgrade housekeeping.
+# Unlike opkg, apk keeps its state DB under /lib/apk/db/ which lives in the
+# overlay and is preserved by platform.sh (p3/p4 kept). After a sysupgrade
+# the stale cache/lock files must be cleared and the package scripts tar
+# reconciled so `apk info` matches the retained install set.
+fixup_apk_state() {
+	[ -d /lib/apk/db ] || return 0
+	rm -f /lib/apk/db/lock /lib/apk/.lock 2>/dev/null
+	# Drop stale downloaded cache; the installed DB and scripts.tar are kept.
+	rm -rf /var/cache/apk/* 2>/dev/null
+	# Verify the installed DB is readable; if truncated by an interrupted
+	# upgrade, restore from the ROM copy when available.
+	if [ -s /rom/lib/apk/db/installed ] && [ ! -s /lib/apk/db/installed ]; then
+		mkdir -p /lib/apk/db
+		cp /rom/lib/apk/db/installed /lib/apk/db/installed
+	fi
+}
+
 boot() {
 	[ -f /.recovery_mode ] && return 0
+
+	# apk-baseline image: detect via /etc/apk/arch (same probe as is-opkg).
+	if [ -s /etc/apk/arch ]; then
+		fixup_apk_state
+	fi
 
 	if [ -f /usr/lib/opkg/.upgrading ]; then
 		rm -f /usr/lib/opkg/.upgrading

@@ -1,0 +1,5 @@
+#!/bin/sh
+# D4: 启用 Docker data_root 外置盘探测服务。
+# 该服务自身是幂等的（成功才打 stamp），所以每次开机跑一次没有副作用。
+/etc/init.d/istore_docker_data_root enable 2>/dev/null
+exit 0

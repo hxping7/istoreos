@@ -9,5 +9,13 @@ shutdown() {
 	/etc/init.d/dockerd stop 2>/dev/null
 	/etc/init.d/netdata stop 2>/dev/null
 
-	while /usr/bin/umount -R -d /overlay/upper/opt/docker; do true; done
+	# D4: data_root may point to an external data disk (/mnt/.../docker),
+	# not only the historical /overlay/upper/opt/docker. Unmount whatever
+	# the current configuration says, plus the legacy path for safety.
+	docker_root=$(uci -q get dockerd.globals.data_root)
+	for d in /overlay/upper/opt/docker "$docker_root"; do
+		[ -n "$d" ] || continue
+		[ -d "$d" ] || continue
+		while /usr/bin/umount -R -d "$d" 2>/dev/null; do true; done
+	done
 }

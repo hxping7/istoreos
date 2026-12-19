@@ -1,0 +1,8 @@
+{
+	"luci-app-share-overview": {
+		"description": "Grant read-only UCI access for the Share Overview page (samba4 / gowebdav / nfsd)",
+		"read": {
+			"uci": [ "samba4", "gowebdav", "nfsd" ]
+		}
+	}
+}

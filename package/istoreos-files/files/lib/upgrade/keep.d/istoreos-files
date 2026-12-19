@@ -1,0 +1,35 @@
+# iStoreOS NAS keep list (ported from 21.02.3 flash_keep).
+# sysupgrade reads every file under /lib/upgrade/keep.d/ and preserves the
+# listed paths from the running rootfs into the new one. Package-provided
+# keep.d entries (opkg, luci-base, samba4-server, qBittorrent-static,
+# netdata, ...) are installed by their respective packages; this file only
+# carries the iStoreOS-specific paths that would otherwise be lost.
+
+# iStore app store identity and state (survives reflash)
+/etc/.app_store.id
+/etc/.app_store.version
+/etc/config/istore
+/etc/config/istorex
+/etc/config/istoreenhance
+
+# iStoreOS launcher / quickstart state
+/etc/config/quickstart
+/etc/config/linkease
+/etc/config/unishare
+/etc/config/ddnsto
+/etc/config/appfilter
+
+# NAS shared-folder and service configuration
+/etc/config/samba4
+/etc/config/samba
+/etc/config/nfs
+/etc/config/fstab
+/etc/config/hd-idle
+/etc/config/dockerd
+/etc/config/aria2
+/etc/config/qbittorrent
+/etc/config/transmission
+
+# sysctl tuning added by iStoreOS
+/etc/sysctl.d/12-nf-conntrack-max.conf
+/etc/sysctl.d/30-quic-go-buffer-size.conf

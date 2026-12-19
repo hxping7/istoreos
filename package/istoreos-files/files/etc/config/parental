@@ -1,0 +1,12 @@
+config parental 'main'
+	option enabled '1'
+
+# 每条规则：days 为 1-7（周一=1），start/end 为 HH:MM；start > end 表示跨天。
+# domain 用 list，可写多条。
+config rule 'example'
+	option enabled '0'
+	option name 'Example'
+	option days '1,2,3,4,5'
+	option start '21:00'
+	option end '07:00'
+	list domain 'example.com'

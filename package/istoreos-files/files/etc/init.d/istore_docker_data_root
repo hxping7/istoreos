@@ -1,0 +1,94 @@
+#!/bin/sh /etc/rc.common
+# D4: 把 Docker 的 data_root 落到外置数据盘，避免写满 eMMC overlay。
+#
+# 设计要点（对应 docs/移植设计文档 §4.3 / 决策 D4）：
+#   * 官方默认 data_root 是 /overlay/upper/opt/docker，会吃 eMMC；
+#   * 但首次开机时数据盘未必存在/已挂载，所以做成"每 boot 尝试一次，
+#     成功才打 stamp"的幂等逻辑，而不是一次性 uci-defaults；
+#   * 只认本地块设备文件系统（ext4/xfs/btrfs/f2fs），排除 cifs/nfs/overlay/tmpfs；
+#   * 已显式配成 /mnt/* 的用户配置一律不覆盖；
+#   * 没有合适磁盘时保持官方默认，不做任何写入，下次开机再试。
+#
+# 安全：只写 UCI 与建目录，不格式化、不删除任何数据。
+
+START=96
+
+CONF=/etc/config/dockerd
+STAMP=/etc/.istore_docker_data_root.done
+LOGF=/etc/istore-docker-data-root.log
+MIN_AVAIL_KB=2097152   # 2 GiB
+
+log() {
+    echo "[$(date '+%F %T')] $*" >> "$LOGF" 2>/dev/null
+    logger -t istore_docker_data_root "$*" 2>/dev/null
+}
+
+# 判断某个目录是否是本地块设备挂载点
+is_local_block_mount() {
+    _mnt="$1"
+    _fstype=$(awk -v m="$_mnt" '$2 == m { print $3; exit }' /proc/mounts)
+    case "$_fstype" in
+        ext4|xfs|btrfs|f2fs) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# 按优先级挑一个候选挂载点：p4 数据分区优先，其次 sata，再其次其它 /mnt
+find_candidate() {
+    for _m in /mnt/mmc1-4 /mnt/sata* /mnt/*; do
+        [ -d "$_m" ] || continue
+        is_local_block_mount "$_m" || continue
+        [ -w "$_m" ] || continue
+        _avail=$(df -k "$_m" 2>/dev/null | awk 'NR==2 { print $4 }')
+        [ -n "$_avail" ] || continue
+        [ "$_avail" -ge "$MIN_AVAIL_KB" ] || continue
+        echo "$_m"
+        return 0
+    done
+    return 1
+}
+
+start() {
+    [ -f "$STAMP" ] && return 0
+
+    if [ ! -f "$CONF" ]; then
+        log "dockerd not installed yet, skip (will retry after install/reboot)"
+        return 0
+    fi
+
+    cur=$(uci -q get dockerd.globals.data_root)
+    case "$cur" in
+        /mnt/*)
+            # 用户/前次已经指到外置盘：尊重现状
+            log "data_root already external: $cur"
+            touch "$STAMP"
+            return 0
+            ;;
+    esac
+
+    mnt=$(find_candidate) || {
+        log "no suitable local disk (>=2GiB) mounted, keep default '$cur'"
+        return 0   # 不打 stamp，下次开机再试
+    }
+
+    dir="$mnt/docker"
+    if ! mkdir -p "$dir"; then
+        log "mkdir $dir failed, keep default"
+        return 0
+    fi
+
+    uci set dockerd.globals.data_root="$dir" || { log "uci set failed"; return 0; }
+    uci commit dockerd || { log "uci commit failed"; return 0; }
+
+    log "data_root set: '$cur' -> '$dir'"
+    touch "$STAMP"
+
+    # 如果 docker 已在跑，异步重启让它生效（不阻塞 boot）
+    if /etc/init.d/dockerd running 2>/dev/null; then
+        ( sleep 2; /etc/init.d/dockerd restart ) >/dev/null 2>&1 &
+        log "dockerd restart scheduled"
+    fi
+    return 0
+}
+
+restart() { return 0; }

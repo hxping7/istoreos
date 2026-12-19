@@ -1,0 +1,11 @@
+#!/bin/sh
+# 启用家长控制：开机应用一次 + cron 每 5 分钟刷新（按时间段切换）
+/etc/init.d/parental enable 2>/dev/null
+
+mkdir -p /etc/crontabs
+if ! grep -q "parental-apply" /etc/crontabs/root 2>/dev/null; then
+	echo "*/5 * * * * /usr/sbin/parental-apply" >> /etc/crontabs/root
+fi
+/etc/init.d/cron enable 2>/dev/null
+/etc/init.d/cron restart 2>/dev/null
+exit 0

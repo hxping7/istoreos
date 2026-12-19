@@ -1,0 +1,92 @@
+<%+header%>
+
+<h2 name="content"><%:Sandbox%></h2>
+
+<% if msg then %>
+<div class="cbi-section" style="color:#2e7d32;font-weight:bold"><%=msg%></div>
+<% end %>
+<% if err then %>
+<div class="cbi-section" style="color:#c62828;font-weight:bold"><%=err%></div>
+<% end %>
+
+<fieldset class="cbi-section">
+	<legend><%:Status%></legend>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Current mode%></label>
+		<div class="cbi-value-field">
+			<% if in_sandbox then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Sandbox active%></span>
+				<div class="cbi-section-descr">
+					<%:The writable overlay lives on an external disk (/ext_overlay). The internal eMMC is not written.%>
+				</div>
+			<% else %>
+				<span style="color:#666"><%:Internal overlay (not sandboxed)%></span>
+				<div class="cbi-section-descr">
+					<%:Writes go to the internal eMMC overlay. Enable the sandbox to move them to a data disk.%>
+				</div>
+			<% end %>
+		</div>
+	</div>
+</fieldset>
+
+<% if in_sandbox then %>
+<fieldset class="cbi-section">
+	<legend><%:Sandbox operations%></legend>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<form method="post" action="<%=luci.dispatcher.build_url("admin", "system", "sandbox")%>" style="display:inline">
+				<input type="hidden" name="action" value="commit" />
+				<input class="cbi-button cbi-button-apply" type="submit" value="<%:Commit to internal overlay%>" />
+			</form>
+			<form method="post" action="<%=luci.dispatcher.build_url("admin", "system", "sandbox")%>" style="display:inline">
+				<input type="hidden" name="action" value="reset" />
+				<input class="cbi-button cbi-button-reset" type="submit" value="<%:Discard sandbox changes%>" />
+			</form>
+			<form method="post" action="<%=luci.dispatcher.build_url("admin", "system", "sandbox")%>" style="display:inline">
+				<input type="hidden" name="action" value="exit" />
+				<input class="cbi-button" type="submit" value="<%:Exit sandbox%>" />
+			</form>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<em><%:All operations take effect on the next reboot.%></em>
+		</div>
+	</div>
+</fieldset>
+<% else %>
+<fieldset class="cbi-section">
+	<legend><%:Enable sandbox%></legend>
+	<% if #disks == 0 then %>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<em><%:No suitable local disk found. Mount an ext4 / xfs / btrfs / f2fs partition under /mnt first.%></em>
+		</div>
+	</div>
+	<% else %>
+	<form method="post" action="<%=luci.dispatcher.build_url("admin", "system", "sandbox")%>">
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%:Data disk%></label>
+			<div class="cbi-value-field">
+				<select name="mp" class="cbi-input-select">
+					<% for _, d in ipairs(disks) do %>
+					<option value="<%=d.mp%>"><%=d.mp%> (<%=d.dev%>, <%=d.fstype%>)</option>
+					<% end %>
+				</select>
+				<div class="cbi-section-descr">
+					<%:The selected partition becomes the writable overlay and will no longer be mounted under /mnt after reboot. Its existing data is kept.%>
+				</div>
+			</div>
+		</div>
+		<div class="cbi-value">
+			<div class="cbi-value-field">
+				<input type="hidden" name="action" value="enable" />
+				<input class="cbi-button cbi-button-apply" type="submit" value="<%:Enable and reboot later%>" />
+			</div>
+		</div>
+	</form>
+	<% end %>
+</fieldset>
+<% end %>
+
+<%+footer%>

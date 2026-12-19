@@ -13,7 +13,11 @@ include $(INCLUDE_DIR)/feeds.mk
 
 PKG_NAME:=base-files
 PKG_FLAGS:=hold essential nonshared
-PKG_RELEASE:=$(COMMITCOUNT)
+# COMMITCOUNT yields "<date>.<seconds>" (e.g. 261115.44832). opkg accepts it,
+# but apk-tools 3.x rejects a dot inside the -r<revision> part
+# ("package version is invalid"). Strip dots so the same tree builds under
+# both CONFIG_USE_APK=y and opkg.
+PKG_RELEASE:=$(subst .,,$(COMMITCOUNT))
 
 PKG_FILE_DEPENDS:=$(PLATFORM_DIR)/ $(GENERIC_PLATFORM_DIR)/base-files/
 PKG_BUILD_DEPENDS:=usign/host ucert/host
@@ -47,7 +51,10 @@ define Package/base-files
 	+SELINUX:busybox-selinux +!SELINUX:busybox
   TITLE:=Base filesystem for OpenWrt
   URL:=http://openwrt.org/
-  VERSION:=$(PKG_RELEASE)~$(lastword $(subst -, ,$(REVISION)))
+  # apk only accepts a hex suffix after '~' (e.g. "6.6.110~bc55a298-r1");
+  # "26111544832~unknown" is rejected, and REVISION is literally "unknown"
+  # when the tree is not a git checkout. Keep the version numeric-only.
+  VERSION:=$(PKG_RELEASE)
 endef
 
 define Package/base-files/conffiles

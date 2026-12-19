@@ -2,7 +2,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=istoreos-files
 PKG_VERSION:=1.0
-PKG_RELEASE:=$(COMMITCOUNT)
+# See package/base-files/Makefile: apk rejects dots in the -r<revision> part.
+PKG_RELEASE:=$(subst .,,$(COMMITCOUNT))
 PKG_FLAGS:=hold essential nonshared
 
 PKG_LICENSE:=CC0-1.0

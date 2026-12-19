@@ -77,11 +77,36 @@ uci -q batch <<-EOF >/dev/null
     commit luci
 EOF
 
+# flash_keep: paths preserved across sysupgrade (ported from 21.02.3).
+# 24.10 ships equivalent keep.d files per package; this UCI section is kept
+# for compatibility with iStoreOS tooling that reads luci.@extern[0].flash_keep.
+if [ -z "$(uci -q get luci.@extern[-1].flash_keep 2>/dev/null)" ]; then
+    uci -q batch <<-EOF >/dev/null
+        add luci extern
+        set luci.@extern[-1].flash_keep=flash_keep
+        set luci.@extern[-1].uci='/etc/config/'
+        set luci.@extern[-1].dropbear='/etc/dropbear/'
+        set luci.@extern[-1].openvpn='/etc/openvpn/'
+        set luci.@extern[-1].passwd='/etc/passwd'
+        set luci.@extern[-1].opkg='/etc/opkg.conf'
+        set luci.@extern[-1].firewall='/etc/firewall.user'
+        set luci.@extern[-1].uploads='/lib/uci/upload/'
+        commit luci
+EOF
+fi
+
 if [ -f /etc/config/argon ]; then
     uci -q batch <<-EOF >/dev/null
         set argon.@global[0].mode=light
         commit argon
 EOF
+fi
+
+# Enable closed-source component bootstrap on NAS-mode devices.
+# The script is self-guarding (stamp file) and only installs the pinned
+# 24.10.4 new-version packages via is-opkg; it is inert on non-NAS images.
+if grep -qFw nas /proc/device-tree/chosen/default-firewall 2>/dev/null; then
+    /etc/init.d/istore_bootstrap enable 2>/dev/null || true
 fi
 
 exit 0

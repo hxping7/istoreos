@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# 开机应用一次家长控制规则；运行期由 cron 每 5 分钟刷新
+START=99
+
+start() {
+    [ -x /usr/sbin/parental-apply ] && /usr/sbin/parental-apply
+}
+
+reload() {
+    rm -f /var/run/parental.applied
+    /usr/sbin/parental-apply
+}

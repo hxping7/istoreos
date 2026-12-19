@@ -1,0 +1,11 @@
+{
+	"luci-app-parental": {
+		"description": "Grant UCI access for Parental Control (domain + schedule filtering)",
+		"read": {
+			"uci": [ "parental" ]
+		},
+		"write": {
+			"uci": [ "parental" ]
+		}
+	}
+}

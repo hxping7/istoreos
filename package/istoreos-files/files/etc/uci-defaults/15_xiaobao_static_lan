@@ -1,0 +1,24 @@
+#!/bin/sh
+# Xiaobao NAS v1 首次启动默认网络：固定 LAN IP 192.168.10.250（沿用原 21.02 配置）
+# 仅在全新配置（config_generate 生成的 network.lan proto=dhcp）时生效；
+# 保留配置升级或用户已改过网络时不会覆盖。
+[ -f /etc/board.json ] || exit 0
+board="$(jsonfilter -i /etc/board.json -e '@.model.id' 2>/dev/null)"
+case "$board" in
+    codinge,xiaobao-nas-v1|rockchip,rk3399-beiqi) ;;
+    *) exit 0 ;;
+esac
+proto="$(uci -q get network.lan.proto)"
+[ "$proto" = "dhcp" ] || [ -z "$proto" ] || exit 0
+
+uci -q set network.lan.proto='static'
+uci -q delete network.lan.ipaddr
+uci -q add_list network.lan.ipaddr='192.168.10.250/24'
+uci -q add_list network.lan.ipaddr='192.168.1.250/24'
+uci -q delete network.lan.gateway 2>/dev/null
+uci -q set network.lan.gateway='192.168.10.123'
+uci -q delete network.lan.dns
+uci -q add_list network.lan.dns='223.5.5.5'
+uci -q add_list network.lan.dns='114.114.114.114'
+uci -q commit network
+exit 0

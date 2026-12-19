@@ -24,6 +24,13 @@
 
 	chosen {
 		stdout-path = "serial2:1500000n8";
+		/* iStoreOS NAS mode: enables WAN input ACCEPT, lan+wan Samba,
+		 * Docker interface unblocking and wan_drop via 09_istoreos.
+		 * Factory 21.02.3 relied on this property being present; our
+		 * previous image left it empty so the NAS branch never fired.
+		 * Values understood by istoreos-files: nas | dual | router.
+		 */
+		default-firewall = "nas";
 	};
 
 	clkin_gmac: external-gmac-clock {

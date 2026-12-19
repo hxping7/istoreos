@@ -1,0 +1,206 @@
+#!/bin/sh /etc/rc.common
+# iStoreOS 24.10 closed-source component bootstrap.
+#
+# The NAS closed-source binaries (quickstart, istorex, linkease, ddnsto, ...)
+# are NOT in the build feeds - they ship via the official iStore store as
+# prebuilt packages in the apk 'nas' repo. quickstart is the LuCI home page
+# (design decision D1: preinstall it so the first boot is not blank).
+#
+# This script runs ONCE after flash (guarded by a stamp file in overlay),
+# installs the pinned new-version components through `is-opkg` (which
+# auto-detects apk/opkg), and writes an install manifest for audit.
+#
+# NOTE: source artifact only. It is inert until the image is flashed and the
+#       init script is enabled by 09_istoreos. Never run against the live
+#       21.02.3 device.
+
+START=95
+
+BOOTSTRAP_STAMP=/overlay/upper/etc/.istore_bootstrap.done
+INSTALL_LOG=/overlay/upper/etc/istore-bootstrap.log
+
+# Pinned 24.10.4 new versions (verified from the live store 2026-11-29).
+# Format: "metapkg" for store meta packages, or raw pkg name.
+#
+# IMPORTANT (verified by unpacking the real packages):
+#   * There is NO `app-meta-quickstart` in the store - the old value was
+#     wrong and made the required step fail on every boot.
+#   * Since 24.10 quickstart is split into TWO packages:
+#       - `quickstart`             (repo: aarch64_generic/nas)   backend binary,
+#                                  serves 127.0.0.1:3038 + unix socket
+#                                  /var/run/quickstart/local.sock
+#       - `luci-app-quickstart`    (repo: all/nas_luci)          SPA + Lua
+#                                  controller that proxies
+#                                  /cgi-bin/luci/istore/* to 127.0.0.1:3038
+#     Installing only the backend gives a daemon with no UI, so both are
+#     REQUIRED for D1 (non-blank first page).
+REQUIRED_PKGS="quickstart luci-app-quickstart"
+OPTIONAL_PKGS="luci-i18n-quickstart-zh-cn \
+    app-meta-istorex app-meta-istoreenhance app-meta-linkease \
+    app-meta-ddnsto app-meta-ddnsgo app-meta-dockermanager app-meta-diskman \
+    app-meta-systools app-meta-gowebdav app-meta-qbittorrent app-meta-netdata \
+    app-meta-nlbwmon app-meta-hd-idle app-meta-poweroff"
+
+log() {
+    echo "[istore_bootstrap] $*" >> "$INSTALL_LOG" 2>/dev/null
+    logger -t istore_bootstrap "$*" 2>/dev/null
+}
+
+have_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+pkg_installed() {
+    # apk: -e exits 0 when installed; opkg: fallback to list
+    if have_cmd apk && [ -s /etc/apk/arch ]; then
+        apk --repositories-file /dev/null info -e "$1" >/dev/null 2>&1
+    else
+        opkg list-installed 2>/dev/null | grep -qE "^$1 "
+    fi
+}
+
+# 离线预置：镜像内自带 quickstart 三件套，首启无需联网即可出首页（D1/离线化）
+# 顺序固定为 后端 → 前端 → 语言包（依赖方向），任一失败返回非 0 由上层兜底。
+OFFLINE_DIR=/usr/share/istore/offline
+
+# apk 数据库会被开机早期的 is-opkg（S45 istore 的 link_meta）占用。
+# 先等其它 apk 进程退出，再对锁冲突做有限重试，其他错误立即返回。
+wait_apk_idle() {
+    local i=0
+    while [ $i -lt 60 ]; do
+        pgrep -x apk >/dev/null 2>&1 || return 0
+        sleep 2; i=$((i+1))
+    done
+    return 0
+}
+
+apk_add_file() {
+    local f="$1" i out rc
+    for i in $(seq 1 20); do
+        out=$(apk add --allow-untrusted --repositories-file /dev/null "$f" 2>&1)
+        rc=$?
+        echo "$out" >> "$INSTALL_LOG"
+        [ $rc -eq 0 ] && return 0
+        echo "$out" | grep -qi "lock database" || return $rc
+        sleep 3
+    done
+    return 1
+}
+
+install_offline() {
+    [ -d "$OFFLINE_DIR" ] || return 1
+    have_cmd apk || return 1
+    wait_apk_idle
+    local f rc=0
+    for f in "$OFFLINE_DIR"/quickstart-*.apk \
+             "$OFFLINE_DIR"/luci-app-quickstart-*.apk \
+             "$OFFLINE_DIR"/luci-i18n-quickstart-*.apk; do
+        [ -f "$f" ] || continue
+        if pkg_installed "$(basename "$f" | sed -E 's/-[0-9].*$//')"; then
+            log "offline skip (already installed): $(basename "$f")"
+            continue
+        fi
+        log "offline install $(basename "$f")"
+        if apk_add_file "$f"; then
+            log "  -> ok $(basename "$f")"
+        else
+            log "  -> FAILED $(basename "$f")"
+            rc=1
+        fi
+    done
+    return $rc
+}
+
+install_pkg() {
+    local pkg="$1"
+    log "install $pkg"
+    if have_cmd is-opkg; then
+        is-opkg install "$pkg" >>"$INSTALL_LOG" 2>&1
+    elif have_cmd apk; then
+        apk add --allow-untrusted "$pkg" >>"$INSTALL_LOG" 2>&1
+    else
+        opkg install "$pkg" >>"$INSTALL_LOG" 2>&1
+    fi
+    local rc=$?
+    log "  -> $pkg rc=$rc"
+    return $rc
+}
+
+bootstrap() {
+    [ -f "$BOOTSTRAP_STAMP" ] && { log "already done, skip"; return 0; }
+    mkdir -p "$(dirname "$INSTALL_LOG")"
+    log "=== bootstrap start $(date) ==="
+    log "arch: $(cat /etc/apk/arch 2>/dev/null || cat /rom/etc/apk/arch 2>/dev/null)"
+
+    # Ensure the store source is reachable before installing.
+    # 1) 先用镜像内自带的 apk 离线装必需组件（无网也能出首页）
+    install_offline || log "warn: offline install incomplete, falling back to store"
+
+    # 2) 联网刷新商店源（失败不阻断：必需组件已由离线包覆盖）
+    if have_cmd is-opkg; then
+        is-opkg update >>"$INSTALL_LOG" 2>&1 || log "warn: is-opkg update failed (offline?)"
+    fi
+
+    local pkg rc=0
+    for pkg in $REQUIRED_PKGS; do
+        if pkg_installed "$pkg"; then
+            log "required already installed: $pkg"
+            continue
+        fi
+        install_pkg "$pkg" || rc=1
+    done
+    for pkg in $OPTIONAL_PKGS; do
+        install_pkg "$pkg" || log "warn: optional $pkg failed, can install later"
+    done
+
+    # The upstream quickstart package only enables itself from its
+    # uci-defaults when PKG_UPGRADE=1, so a fresh apk install leaves the
+    # service disabled. Enable + start it explicitly here.
+    if [ $rc -eq 0 ]; then
+        for svc in quickstart startdhns; do
+            [ -x "/etc/init.d/$svc" ] || { log "warn: /etc/init.d/$svc missing"; continue; }
+            /etc/init.d/"$svc" enable >>"$INSTALL_LOG" 2>&1 || log "warn: enable $svc failed"
+        done
+        /etc/init.d/quickstart restart >>"$INSTALL_LOG" 2>&1 || log "warn: start quickstart failed"
+        /etc/init.d/startdhns boot >>"$INSTALL_LOG" 2>&1 || log "warn: startdhns boot failed"
+        sleep 1
+        if pgrep -f "quickstart serve" >/dev/null 2>&1; then
+            log "quickstart daemon is running"
+        else
+            log "warn: quickstart daemon not detected after start"
+        fi
+    fi
+
+    if [ $rc -eq 0 ]; then
+        date +%s > "$BOOTSTRAP_STAMP"
+        log "=== bootstrap OK ==="
+    else
+        log "=== bootstrap PARTIAL (required pkg failed) ==="
+    fi
+    return $rc
+}
+
+PIDFILE=/var/run/istore_bootstrap.pid
+
+bootstrap_bg() {
+    # 防重入：stamp + pid 双保险
+    [ -f "$BOOTSTRAP_STAMP" ] && return 0
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        return 0
+    fi
+    echo $$ > "$PIDFILE"
+    bootstrap
+    local rc=$?
+    rm -f "$PIDFILE"
+    return $rc
+}
+
+# 首启安装会联网、可能耗时几分钟（每个可选包都有超时）。
+# 放到后台执行，避免把开机流程（S95）拖住。
+start() {
+    ( bootstrap_bg ) >/dev/null 2>&1 &
+}
+restart() { return 0; }
+
+# Only auto-enable on NAS-mode devices; router images skip bootstrap.
+enabled() {
+    grep -qFw nas /proc/device-tree/chosen/default-firewall 2>/dev/null
+}

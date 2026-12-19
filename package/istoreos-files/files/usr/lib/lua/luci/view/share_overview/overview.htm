@@ -1,0 +1,150 @@
+<%+header%>
+
+<h2 name="content"><%:Share Overview%></h2>
+
+<div class="cbi-section">
+	<p class="cbi-section-descr">
+		<%:One place to check every file-sharing service on this NAS. This page is read-only; edit each service on its own page.%>
+	</p>
+</div>
+
+<!-- ===================== Samba ===================== -->
+<fieldset class="cbi-section">
+	<legend><%:Samba (Windows / macOS)%></legend>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Status%></label>
+		<div class="cbi-value-field">
+			<% if samba.running then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
+			<% elseif samba.enabled then %>
+				<span style="color:#ef6c00"><%:Enabled but not running%></span>
+			<% else %>
+				<span style="color:#c62828"><%:Stopped%></span>
+			<% end %>
+			&nbsp;·&nbsp;<%:Workgroup%>: <%=samba.workgroup%>
+			&nbsp;·&nbsp;<%:Description%>: <%=samba.description%>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Shared folders%></label>
+		<div class="cbi-value-field">
+			<% if #samba.shares == 0 then %>
+				<em><%:No Samba share configured.%></em>
+			<% else %>
+				<table class="table" style="width:100%">
+					<tr class="tr table-titles">
+						<th class="th"><%:Name%></th>
+						<th class="th"><%:Path%></th>
+						<th class="th"><%:Access%></th>
+					</tr>
+					<% for _, s in ipairs(samba.shares) do %>
+					<tr class="tr">
+						<td class="td"><%=s.name%></td>
+						<td class="td"><code><%=s.path%></code></td>
+						<td class="td">
+							<% if s.read_only then %><%:Read only%><% else %><%:Read / Write%><% end %>
+							<% if not s.browseable then %> (<%:hidden%>)<% end %>
+						</td>
+					</tr>
+					<% end %>
+				</table>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Manage%></label>
+		<div class="cbi-value-field">
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "samba4")%>"><%:Open Samba settings%></a>
+		</div>
+	</div>
+</fieldset>
+
+<!-- ===================== WebDAV ===================== -->
+<fieldset class="cbi-section">
+	<legend><%:WebDAV (gowebdav)%></legend>
+	<% if not webdav.installed then %>
+	<div class="cbi-value">
+		<div class="cbi-value-field">
+			<em><%:gowebdav is not installed. Install app-meta-gowebdav from iStore to enable WebDAV sharing.%></em>
+		</div>
+	</div>
+	<% else %>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Status%></label>
+		<div class="cbi-value-field">
+			<% if webdav.running then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
+			<% elseif webdav.enabled then %>
+				<span style="color:#ef6c00"><%:Enabled but not running%></span>
+			<% else %>
+				<span style="color:#c62828"><%:Stopped%></span>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Listen port%></label>
+		<div class="cbi-value-field"><%=webdav.port%></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Root directory%></label>
+		<div class="cbi-value-field"><code><%=webdav.root%></code></div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Account%></label>
+		<div class="cbi-value-field">
+			<% if webdav.user ~= "" then %><%=webdav.user%><% else %><em><%:No authentication%></em><% end %>
+			<% if webdav.read_only then %> · <%:Read only%><% end %>
+			<% if webdav.https then %> · HTTPS<% end %>
+			<% if webdav.allow_wan then %> · <span style="color:#ef6c00"><%:reachable from WAN%></span><% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Manage%></label>
+		<div class="cbi-value-field">
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "gowebdav")%>"><%:Open WebDAV settings%></a>
+			<% if webdav.running then %>
+			<a class="cbi-button" target="_blank" href="http://<%=luci.http.getenv("SERVER_NAME") or "192.168.100.1"%>:<%=webdav.port%>/"><%:Open Web Interface%></a>
+			<% end %>
+		</div>
+	</div>
+	<% end %>
+</fieldset>
+
+<!-- ===================== NFS ===================== -->
+<fieldset class="cbi-section">
+	<legend><%:NFS (Linux / Unix)%></legend>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Status%></label>
+		<div class="cbi-value-field">
+			<% if not nfs.installed then %>
+				<em><%:nfs-kernel-server is not installed.%></em>
+			<% elseif nfs.enabled then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Enabled%></span>
+			<% else %>
+				<span style="color:#c62828"><%:Disabled%></span>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Exports%></label>
+		<div class="cbi-value-field">
+			<% if #nfs.exports == 0 then %>
+				<em><%:No NFS export configured.%></em>
+			<% else %>
+				<ul style="margin:0;padding-left:1.2em">
+				<% for _, e in ipairs(nfs.exports) do %>
+					<li><code><%=e%></code></li>
+				<% end %>
+				</ul>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Manage%></label>
+		<div class="cbi-value-field">
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "nfs")%>"><%:Open NFS settings%></a>
+		</div>
+	</div>
+</fieldset>
+
+<%+footer%>
