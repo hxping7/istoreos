@@ -1,0 +1,69 @@
+# Sandbox（沙箱）页面的简体中文翻译，覆盖 controller 里的提示和 status.htm 模板。
+#
+# Status 沿用 base.zh-cn 目录里的现有译法，这里不重复定义（原因见 parental.po）。
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Sandbox"
+msgstr "沙箱"
+
+msgid "Cannot determine the UUID of the selected disk."
+msgstr "无法确定所选磁盘的 UUID。"
+
+msgid "Sandbox enabled. Reboot to take effect."
+msgstr "沙箱已启用，重启后生效。"
+
+msgid "Action queued. Reboot to take effect."
+msgstr "操作已排队，重启后生效。"
+
+msgid "Action failed (not in sandbox?)."
+msgstr "操作失败（当前不在沙箱中？）。"
+
+msgid "Unknown action."
+msgstr "未知操作。"
+
+msgid "Current mode"
+msgstr "当前模式"
+
+msgid "Sandbox active"
+msgstr "沙箱运行中"
+
+msgid "The writable overlay lives on an external disk (/ext_overlay). The internal eMMC is not written."
+msgstr "可写层位于外部磁盘（/ext_overlay），不会写入内置 eMMC。"
+
+msgid "Internal overlay (not sandboxed)"
+msgstr "内置 overlay（未启用沙箱）"
+
+msgid "Writes go to the internal eMMC overlay. Enable the sandbox to move them to a data disk."
+msgstr "数据写入内置 eMMC 的 overlay。启用沙箱后可改为写入数据盘。"
+
+msgid "Sandbox operations"
+msgstr "沙箱操作"
+
+msgid "Commit to internal overlay"
+msgstr "提交到内置 overlay"
+
+msgid "Discard sandbox changes"
+msgstr "丢弃沙箱中的更改"
+
+msgid "Exit sandbox"
+msgstr "退出沙箱"
+
+msgid "All operations take effect on the next reboot."
+msgstr "所有操作均在下次重启后生效。"
+
+msgid "Enable sandbox"
+msgstr "启用沙箱"
+
+msgid "No suitable local disk found. Mount an ext4 / xfs / btrfs / f2fs partition under /mnt first."
+msgstr "未找到合适的本地磁盘，请先把 ext4 / xfs / btrfs / f2fs 分区挂载到 /mnt 下。"
+
+msgid "Data disk"
+msgstr "数据盘"
+
+msgid "The selected partition becomes the writable overlay and will no longer be mounted under /mnt after reboot. Its existing data is kept."
+msgstr "所选分区将作为可写 overlay，重启后不再挂载到 /mnt 下。分区里已有的数据会保留。"
+
+msgid "Enable and reboot later"
+msgstr "启用（稍后重启）"

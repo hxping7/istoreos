@@ -36,12 +36,14 @@ o.default = "1,2,3,4,5,6,7"
 o.placeholder = "1,2,3,4,5"
 o.description = translate("1=Monday … 7=Sunday, comma separated.")
 
-o = rules:option(Value, "start", translate("Start"))
+-- 用 "Start time" / "End time" 而不是 "Start" / "End"：
+-- 后者在 base 翻译目录里已译为"启动"，重复定义会与之冲突（取哪个不确定）。
+o = rules:option(Value, "start", translate("Start time"))
 o.rmempty = false
 o.default = "21:00"
 o.placeholder = "21:00"
 
-o = rules:option(Value, "end", translate("End"))
+o = rules:option(Value, "end", translate("End time"))
 o.rmempty = false
 o.default = "07:00"
 o.placeholder = "07:00"

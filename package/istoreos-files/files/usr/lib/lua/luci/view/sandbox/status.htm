@@ -2,11 +2,12 @@
 
 <h2 name="content"><%:Sandbox%></h2>
 
+<%# 提示文字是控制器里的英文 msgid（动作函数里拿不到翻译函数），在这里翻译 %>
 <% if msg then %>
-<div class="cbi-section" style="color:#2e7d32;font-weight:bold"><%=msg%></div>
+<div class="cbi-section" style="color:#2e7d32;font-weight:bold"><%=translate(msg)%></div>
 <% end %>
 <% if err then %>
-<div class="cbi-section" style="color:#c62828;font-weight:bold"><%=err%></div>
+<div class="cbi-section" style="color:#c62828;font-weight:bold"><%=translate(err)%></div>
 <% end %>
 
 <fieldset class="cbi-section">

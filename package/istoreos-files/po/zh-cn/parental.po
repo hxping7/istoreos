@@ -1,0 +1,40 @@
+# 家长控制（parental）页面的简体中文翻译。
+#
+# Enabled / Name 这类通用词条沿用 base.zh-cn 目录里的现有译法，这里不重复定义：
+# 同一 msgid 出现在多个 .lmo 里时，LuCI 取哪个取决于目录读取顺序，结果不确定。
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Parental Control"
+msgstr "家长控制"
+
+msgid "Domain-based filtering with time schedules. This replaces the removed oaf/appfilter (which required a kernel module unavailable on 24.10)."
+msgstr "按域名和时间段进行拦截。本功能替代已移除的 oaf/appfilter（24.10 没有它所依赖的内核模块）。"
+
+msgid "Global settings"
+msgstr "全局设置"
+
+msgid "Enable parental control"
+msgstr "启用家长控制"
+
+msgid "Rules"
+msgstr "规则"
+
+msgid "Days"
+msgstr "星期"
+
+msgid "1=Monday … 7=Sunday, comma separated."
+msgstr "1=周一 … 7=周日，多项用英文逗号分隔。"
+
+msgid "Start time"
+msgstr "开始时间"
+
+msgid "End time"
+msgstr "结束时间"
+
+msgid "If end is earlier than start, the window crosses midnight."
+msgstr "结束时间早于开始时间表示跨天，例如 21:00 到次日 07:00。"
+
+msgid "Domains"
+msgstr "域名"
