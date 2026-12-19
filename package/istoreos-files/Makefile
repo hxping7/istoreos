@@ -9,6 +9,9 @@ PKG_FLAGS:=hold essential nonshared
 PKG_LICENSE:=CC0-1.0
 PKG_MAINTAINER:=jjm2473 <jjm2473@gmail.com>
 
+# 自研 LuCI 页面的翻译目录要用 luci-base 的 po2lmo 编译（与 feeds/luci/luci.mk 同一工具）
+PKG_BUILD_DEPENDS+=luci-base/host
+
 include $(INCLUDE_DIR)/package.mk
 
 define Package/$(PKG_NAME)
@@ -46,8 +49,23 @@ define Build/Compile/Default
 endef
 Build/Compile = $(Build/Compile/Default)
 
+# 自研 LuCI 页面（parental / unishare / sandbox / share_overview）的翻译：
+# po/<lang>/<page>.po 编译成 i18n/<page>.<lang>.lmo，运行时与 base.<lang>.lmo 等
+# 一起被 LuCI 合并加载（目录里所有 *.<lang>.lmo 共用一张翻译表）。
+define BuildXiaobaoNasLmo
+	mkdir -p $(PKG_BUILD_DIR)/i18n; \
+	$(foreach po,$(wildcard $(CURDIR)/po/*/*.po), \
+		po2lmo $(po) $(PKG_BUILD_DIR)/i18n/$(basename $(notdir $(po))).$(notdir $(patsubst %/,%,$(dir $(po)))).lmo; \
+	)
+endef
+Build/Compile += $(BuildXiaobaoNasLmo)
+
 define Package/$(PKG_NAME)/install
 	$(CP) ./files/* $(1)/
+	$(if $(wildcard $(CURDIR)/po/*/*.po), \
+		$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n; \
+		$(CP) $(PKG_BUILD_DIR)/i18n/*.lmo $(1)/usr/lib/lua/luci/i18n/ \
+	)
 endef
 
 define Package/$(PKG_NAME)/postinst

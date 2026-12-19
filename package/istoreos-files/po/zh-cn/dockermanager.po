@@ -1,0 +1,48 @@
+# Docker 管理（luci-app-dockermanager）页面的简体中文翻译。
+#
+# 这个应用不在编译树里：它是 iStoreOS 商店包（首启由 istore_bootstrap 联网安装），
+# 上游只带 3 个 Lua 文件、没有自带 i18n，所以 LuCI 菜单项和配置页是英文。
+# 应用本身（/apps/dockermanager/ 的 Web 界面）已经是中文，不需要翻译。
+# 这里只补 LuCI 这一层，不覆盖商店包的任何文件，避免 apk 文件冲突。
+#
+# 菜单名沿用 iStore 应用商店里的中文标题「Docker管理」。
+# Enable / Collecting data... 沿用 base.zh-cn 目录里的现有译法，这里不重复定义（原因见 parental.po）。
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Docker Manager"
+msgstr "Docker管理"
+
+msgid "Docker Manager provides a LinkEase Desktop web module and HTTP API for Docker management."
+msgstr "提供易有云桌面端（LinkEase Desktop）Web 模块和用于 Docker 管理的 HTTP API。"
+
+msgid "Global settings"
+msgstr "全局设置"
+
+msgid "Data directory"
+msgstr "数据目录"
+
+msgid "Unix socket path"
+msgstr "Unix 套接字路径"
+
+msgid "Base path"
+msgstr "基础路径"
+
+msgid "The Docker Manager service is running."
+msgstr "Docker管理服务正在运行。"
+
+msgid "The Docker Manager service is not running."
+msgstr "Docker管理服务未运行。"
+
+msgid "Application entry is available."
+msgstr "应用入口可用。"
+
+msgid "Application entry is unavailable. Check the shared application entry service."
+msgstr "应用入口不可用，请检查共享应用入口服务。"
+
+msgid "Open Docker Manager"
+msgstr "打开 Docker管理"
+
+msgid "Docker Manager Status"
+msgstr "Docker管理状态"
