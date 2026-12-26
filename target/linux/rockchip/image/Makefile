@@ -83,8 +83,9 @@ endef
 # u-boot-rockchip.bin to be written into the eMMC image. The partition
 # layout is hard coded in gen_image_xiaobao.sh to match the factory
 # firmware exactly (p1 /boot @32M/128M, p2 rootfs @192M/256M,
-# p3 data @480M/2048M), which keeps sysupgrade from rewriting the whole
-# disk and lets the stock image be restored the same way.
+# p3 overlay @480M/2048M, p4 user data from 2528M), which keeps sysupgrade
+# from rewriting the whole disk and preserves the user overlay/data
+# partitions the same way.
 define Build/xiaobao-img
 	sh $(TOPDIR)/target/linux/rockchip/image/gen_image_xiaobao.sh \
 		$@ $@.boot $(IMAGE_ROOTFS)

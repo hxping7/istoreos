@@ -1,4 +1,0 @@
-#!/bin/sh
-# 开机启用 UniShare（多实例 WebDAV）；未配置任何 share 时不会起进程
-/etc/init.d/unishare enable 2>/dev/null
-exit 0

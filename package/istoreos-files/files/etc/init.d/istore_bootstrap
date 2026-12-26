@@ -38,7 +38,7 @@ REQUIRED_PKGS="quickstart luci-app-quickstart"
 OPTIONAL_PKGS="luci-i18n-quickstart-zh-cn \
     app-meta-istorex app-meta-istoreenhance app-meta-linkease \
     app-meta-ddnsto app-meta-ddnsgo app-meta-dockermanager app-meta-diskman \
-    app-meta-systools app-meta-gowebdav app-meta-qbittorrent app-meta-netdata \
+    app-meta-systools app-meta-qbittorrent app-meta-netdata \
     app-meta-nlbwmon app-meta-hd-idle app-meta-poweroff"
 
 log() {

@@ -1,0 +1,122 @@
+<%
+-- 目录选择弹窗：由 pathpicker.htm include，作用域里有 cbid
+local nsp_cbid = cbid
+local nsp_id = "nsp-" .. tostring(nsp_cbid)
+%>
+<div id="<%=nsp_id%>" class="nsp-backdrop" style="display:none;position:fixed;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,0.45);z-index:9999;text-align:left;">
+	<div style="background:#fff;color:#222;max-width:640px;margin:6vh auto;border-radius:6px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,0.35);font-size:13px;font-weight:normal;">
+		<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+			<strong><%:Select Directory%></strong>
+			<button type="button" class="cbi-button" onclick="nsPickerClose('<%=nsp_cbid%>')">×</button>
+		</div>
+		<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">
+			<button type="button" class="cbi-button" onclick="nsPickerUp('<%=nsp_cbid%>')"><%:Up%></button>
+			<code data-nsp="path" style="flex:1;word-break:break-all;">/mnt</code>
+		</div>
+		<div data-nsp="list" style="max-height:50vh;overflow:auto;border:1px solid #ddd;border-radius:4px;min-height:70px;">
+		</div>
+		<div data-nsp="msg" style="margin-top:6px;color:#c62828;min-height:1em;"></div>
+		<div style="margin-top:10px;display:flex;justify-content:flex-end;gap:8px;">
+			<button type="button" class="cbi-button" onclick="nsPickerClose('<%=nsp_cbid%>')"><%:Cancel%></button>
+			<button type="button" class="cbi-button cbi-button-action" onclick="nsPickerPick('<%=nsp_cbid%>')"><%:Select This Directory%></button>
+		</div>
+	</div>
+</div>
+<script type="text/javascript">
+(function(){
+	if (window.nsPickerOpen) return;
+	function nsModal(cbid) { return document.getElementById("nsp-" + cbid); }
+	function nsPart(cbid, name) {
+		var m = nsModal(cbid);
+		return m ? m.querySelector('[data-nsp="' + name + '"]') : null;
+	}
+	window.nsPickerOpen = function(cbid) {
+		var m = nsModal(cbid);
+		if (!m) return;
+		m.style.display = "block";
+		var input = document.getElementById(cbid);
+		var start = (input && input.value && input.value.indexOf("/mnt") === 0) ? input.value : "/mnt";
+		window.nsPickerLoad(cbid, start);
+	};
+	window.nsPickerClose = function(cbid) {
+		var m = nsModal(cbid);
+		if (m) m.style.display = "none";
+	};
+	window.nsPickerLoad = function(cbid, path) {
+		var m = nsModal(cbid);
+		if (!m) return;
+		var msg = nsPart(cbid, "msg");
+		if (msg) msg.textContent = "";
+		var xhr = new XMLHttpRequest();
+		xhr.open("GET", "<%=luci.dispatcher.build_url("admin", "nas", "netshare", "browse")%>?path=" + encodeURIComponent(path), true);
+		xhr.onreadystatechange = function() {
+			if (xhr.readyState !== 4) return;
+			var data = null;
+			if (xhr.status === 200) {
+				try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+			}
+			if (!data || !data.ok) {
+				if (msg) msg.textContent = "<%:Failed to load directory%>";
+				return;
+			}
+			m._nspPath = data.path || path;
+			m._nspParent = data.parent || "";
+			var pe = nsPart(cbid, "path");
+			if (pe) pe.textContent = m._nspPath;
+			var list = nsPart(cbid, "list");
+			if (!list) return;
+			while (list.firstChild) list.removeChild(list.firstChild);
+			var dirs = data.dirs || [];
+			if (!dirs.length) {
+				var empty = document.createElement("div");
+				empty.style.padding = "8px";
+				empty.style.color = "#888";
+				empty.textContent = "<%:No subdirectories%>";
+				list.appendChild(empty);
+				return;
+			}
+			for (var i = 0; i < dirs.length; i++) {
+				(function(d) {
+					var row = document.createElement("div");
+					row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-bottom:1px solid #eee;cursor:pointer;";
+					row.title = d.path;
+					var nm = document.createElement("span");
+					nm.style.cssText = "word-break:break-all;";
+					nm.textContent = d.name
+						+ (d.mounted ? " [" + "<%:mounted%>" + "]" : "")
+						+ (d.readonly ? " [" + "<%:read-only%>" + "]" : "");
+					row.appendChild(nm);
+					var btn = document.createElement("button");
+					btn.type = "button";
+					btn.className = "cbi-button";
+					btn.textContent = "<%:Select this directory%>";
+					btn.onclick = function(ev) {
+						if (ev) ev.stopPropagation();
+						window.nsPickerChoose(cbid, d.path);
+					};
+					row.appendChild(btn);
+					row.onclick = function() { window.nsPickerLoad(cbid, d.path); };
+					row.ondblclick = function() { window.nsPickerLoad(cbid, d.path); };
+					list.appendChild(row);
+				})(dirs[i]);
+			}
+		};
+		xhr.send();
+	};
+	window.nsPickerUp = function(cbid) {
+		var m = nsModal(cbid);
+		if (!m) return;
+		if (m._nspParent) window.nsPickerLoad(cbid, m._nspParent);
+	};
+	window.nsPickerChoose = function(cbid, path) {
+		var input = document.getElementById(cbid);
+		if (input) input.value = path;
+		window.nsPickerClose(cbid);
+	};
+	window.nsPickerPick = function(cbid) {
+		var m = nsModal(cbid);
+		var path = (m && m._nspPath) ? m._nspPath : "/mnt";
+		window.nsPickerChoose(cbid, path);
+	};
+})();
+</script>

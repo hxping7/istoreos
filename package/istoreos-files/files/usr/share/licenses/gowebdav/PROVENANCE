@@ -1,0 +1,33 @@
+gowebdav
+========
+
+Name:        gowebdav
+Version:     0.0.3-r2 (OpenWrt package version)
+Upstream:    https://github.com/1715173329/gowebdav (tag v0.0.3)
+License:     GPL-3.0 (GNU General Public License v3.0) — see LICENSE in this directory
+Architecture: linux/arm64 (aarch64)
+
+Provenance
+----------
+This binary is the aarch64 build of the OpenWrt package `gowebdav` 0.0.3-r2.
+It was previously installed on the Xiaobao NAS board at /usr/bin/gowebdav via the
+iStore meta package `app-meta-gowebdav` and is now vendored into the istoreos-files
+package so the image ships WebDAV support out of the box (netshare backend).
+
+Binary
+------
+Path in image: /usr/bin/gowebdav
+Size:          1379452 bytes
+SHA-256:       5977d2140e8a9b62bfacafeade740a929c179f86a19c2b528bcaa9fc59f61322
+
+Corresponding source
+--------------------
+The complete corresponding source code is available from the upstream repository
+at the tag matching v0.0.3 (https://github.com/1715173329/gowebdav) and from the
+OpenWrt packages feed (`net/gowebdav`). The license text is included verbatim in
+the adjacent LICENSE file (copied from docs/refs/GPL-3.0.txt in the build tree).
+
+Used by
+-------
+/etc/init.d/netshare starts one instance per (share, user) pair:
+  /usr/bin/gowebdav -dir <share path> -http :<port> -user <user> -password <pw> [-read-only]

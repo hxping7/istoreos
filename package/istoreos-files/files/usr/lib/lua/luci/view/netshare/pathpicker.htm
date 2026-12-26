@@ -1,0 +1,7 @@
+<%+cbi/valueheader%>
+<div class="ns-path-picker" style="display:flex;gap:6px;align-items:center;">
+	<input type="text" class="cbi-input-text" id="<%=cbid%>" name="<%=cbid%>" value="<%=pcdata(self:cfgvalue(section) or self.default or '')%>" placeholder="/mnt/sata1-1" style="flex:1;min-width:140px;" />
+	<button type="button" class="cbi-button cbi-button-action" onclick="nsPickerOpen('<%=cbid%>')"><%:Select Directory%></button>
+</div>
+<% include("netshare/picker") %>
+<%+cbi/valuefooter%>

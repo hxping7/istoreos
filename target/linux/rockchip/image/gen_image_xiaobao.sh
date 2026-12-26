@@ -9,7 +9,14 @@
 #
 #   p1  @  32 MiB, 128 MiB, ext4      /boot  (boot.scr, kernel.img, rockchip.dtb)
 #   p2  @ 192 MiB, 256 MiB, squashfs  /      (rootfs)
-#   p3  @ 480 MiB, 2048 MiB, ext4     data placeholder
+#   p3  @ 480 MiB, 2048 MiB, ext4     /overlay (user config + user APKs)
+#   p4  @2528 MiB, 55277569 sectors   user data on the factory eMMC layout
+#
+# p4 is NOT part of the sysupgrade image payload. Its MBR entry is copied
+# verbatim from the factory disk so that sysupgrade sees the same partition
+# table and never rewrites/shifts p4. ptgen inserts a 63-sector gap between
+# partitions, but factory p4 starts immediately at p3's end (sector 5177344),
+# so the 16-byte p4 entry is patched into the MBR after ptgen.
 #
 # Keeping the layout identical matters for sysupgrade: the iStoreOS
 # platform.sh compares the MBR of the running system with the one in the
@@ -72,6 +79,13 @@ set -- $(ptgen -o "$OUTPUT" -h 16 -s 63 -l 1 \
 	-t 0x83 -N rootfs -p "${ROOTFS_SIZE}@${ROOTFS_OFFSET}" \
 	-t 0x83 -N data   -p "${DATA_SIZE}@${DATA_OFFSET}" \
 	-S "0x${SIGNATURE}")
+
+# Patch factory partition 4 entry into the MBR at 0x1ce (offset 494):
+#   status 00, CHS start 0f ff ff, type 83, CHS end 0f ff ff,
+#   start LBA 0x004f0000 (5177344 sectors = 2528 MiB),
+#   size 0x034b7801 (55277569 sectors).
+printf '\000\017\377\377\203\017\377\377\000\000\117\000\001\170\113\003' \
+	| dd of="$OUTPUT" bs=1 seek=494 conv=notrunc 2>/dev/null
 
 KERNELOFFSET=$(( $1 / 512 ))
 KERNELSIZE=$2

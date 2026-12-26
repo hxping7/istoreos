@@ -1,0 +1,58 @@
+<%
+local st = self.status or {}
+local webdav = st.webdav or {}
+%>
+<fieldset class="cbi-section">
+	<legend><%:Status%></legend>
+	<div class="cbi-value">
+		<label class="cbi-value-title">Samba</label>
+		<div class="cbi-value-field">
+			<% if not st.enabled then %>
+				<em><%:Network Share is disabled.%></em>
+			<% elseif st.smb_running then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
+			<% else %>
+				<span style="color:#c62828"><%:Stopped%></span>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title">WebDAV</label>
+		<div class="cbi-value-field">
+			<% if #webdav == 0 then %>
+				<em><%:No WebDAV instance%></em>
+			<% else %>
+				<table class="table" style="width:100%">
+					<tr class="tr table-titles">
+						<th class="th"><%:Share%></th>
+						<th class="th"><%:User%></th>
+						<th class="th"><%:Port%></th>
+						<th class="th"><%:Access%></th>
+						<th class="th"><%:Status%></th>
+					</tr>
+					<% for _, it in ipairs(webdav) do %>
+					<tr class="tr">
+						<td class="td"><%=pcdata(it.share)%></td>
+						<td class="td"><%=pcdata(it.user)%></td>
+						<td class="td"><%=pcdata(it.port)%></td>
+						<td class="td"><% if it.readonly then %><%:Read only%><% else %><%:Read / Write%><% end %></td>
+						<td class="td"><% if it.running then %><%:Running%><% else %><%:Stopped%><% end %></td>
+					</tr>
+					<% end %>
+				</table>
+			<% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title">FTP</label>
+		<div class="cbi-value-field">
+			<% if not st.enabled then %>
+				<em><%:Network Share is disabled.%></em>
+			<% else %>
+				<% if st.ftp_running then %><%:Running%><% else %><%:Stopped%><% end %>
+				&nbsp;·&nbsp;<%:Port%>: <%=pcdata(st.ftp_port)%>
+				&nbsp;·&nbsp;FTPS: <% if st.ftps then %><%:Enabled%><% else %><%:Disabled%><% end %>
+			<% end %>
+		</div>
+	</div>
+</fieldset>

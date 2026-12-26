@@ -42,6 +42,12 @@ platform_do_upgrade() {
 
 	sync
 
+	# Xiaobao NAS: mark preserved overlay for post-upgrade cleanup
+	if [ -n "$UPGRADE_BACKUP" ] && [ -d /overlay ]; then
+		touch /overlay/.xiaobao-overlay-cleanup 2>/dev/null
+		sync /overlay 2>/dev/null
+	fi
+
 	if [ "$UPGRADE_OPT_SAVE_PARTITIONS" = "1" -o -n "$UPGRADE_BACKUP" ]; then
 		[ -n "$UPGRADE_BACKUP" ] || get_partitions "/dev/$diskdev" bootdisk
 
@@ -81,6 +87,10 @@ platform_do_upgrade() {
 	while read part start size; do
 		if [ -n "$UPGRADE_BACKUP" -a "$part" -ge 3 ]; then
 			v "Skip partition $part >= 3 when upgrading"
+			continue
+		fi
+		if [ "$part" -ge 4 ]; then
+			v "Skip partition $part >= 4 when upgrading"
 			continue
 		fi
 		if export_partdevice partdev $part; then

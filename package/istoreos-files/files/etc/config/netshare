@@ -1,0 +1,7 @@
+config netshare 'main'
+	option enabled '1'
+	option workgroup 'WORKGROUP'
+	option description 'Xiaobao NAS'
+	option ftp_port '21'
+	option ftps '0'
+	option webdav_base_port '6086'

@@ -1,10 +1,17 @@
 <%+header%>
+<%
+	local ns = netshare or {}
+	local samba_shares = ns.samba or {}
+	local webdav_list = ns.webdav or {}
+	local ftp_shares = ns.ftp or {}
+	local host = luci.http.getenv("SERVER_NAME") or "192.168.100.1"
+%>
 
 <h2 name="content"><%:Share Overview%></h2>
 
 <div class="cbi-section">
 	<p class="cbi-section-descr">
-		<%:One place to check every file-sharing service on this NAS. This page is read-only; edit each service on its own page.%>
+		<%:One place to check every file-sharing service on this NAS. This page is read-only; edit everything on the Network Share page.%>
 	</p>
 </div>
 
@@ -14,21 +21,21 @@
 	<div class="cbi-value">
 		<label class="cbi-value-title"><%:Status%></label>
 		<div class="cbi-value-field">
-			<% if samba.running then %>
+			<% if not ns.enabled then %>
+				<span style="color:#c62828"><%:Stopped%></span> (<%:Network Share is disabled.%>)
+			<% elseif ns.smb_running then %>
 				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
-			<% elseif samba.enabled then %>
-				<span style="color:#ef6c00"><%:Enabled but not running%></span>
 			<% else %>
 				<span style="color:#c62828"><%:Stopped%></span>
 			<% end %>
-			&nbsp;·&nbsp;<%:Workgroup%>: <%=samba.workgroup%>
-			&nbsp;·&nbsp;<%:Description%>: <%=samba.description%>
+			&nbsp;·&nbsp;<%:Workgroup%>: <%=pcdata(ns.workgroup)%>
+			&nbsp;·&nbsp;<%:Description%>: <%=pcdata(ns.description)%>
 		</div>
 	</div>
 	<div class="cbi-value">
 		<label class="cbi-value-title"><%:Shared folders%></label>
 		<div class="cbi-value-field">
-			<% if #samba.shares == 0 then %>
+			<% if #samba_shares == 0 then %>
 				<em><%:No Samba share configured.%></em>
 			<% else %>
 				<table class="table" style="width:100%">
@@ -36,14 +43,22 @@
 						<th class="th"><%:Name%></th>
 						<th class="th"><%:Path%></th>
 						<th class="th"><%:Access%></th>
+						<th class="th"><%:Users%></th>
 					</tr>
-					<% for _, s in ipairs(samba.shares) do %>
+					<% for _, s in ipairs(samba_shares) do %>
 					<tr class="tr">
-						<td class="td"><%=s.name%></td>
-						<td class="td"><code><%=s.path%></code></td>
+						<td class="td"><%=pcdata(s.name)%><% if not s.browseable then %> (<%:hidden%>)<% end %></td>
+						<td class="td"><code><%=pcdata(s.path)%></code></td>
+						<td class="td"><%:Read / Write%></td>
 						<td class="td">
-							<% if s.read_only then %><%:Read only%><% else %><%:Read / Write%><% end %>
-							<% if not s.browseable then %> (<%:hidden%>)<% end %>
+							<% if #s.rw > 0 then %>
+								<%:Read / Write%>: <%=pcdata(table.concat(s.rw, ", "))%>
+							<% end %>
+							<% if #s.ro > 0 then %>
+								<% if #s.rw > 0 then %><br/><% end %>
+								<%:Read only%>: <%=pcdata(table.concat(s.ro, ", "))%>
+							<% end %>
+							<% if #s.rw == 0 and #s.ro == 0 then %><em>-</em><% end %>
 						</td>
 					</tr>
 					<% end %>
@@ -54,60 +69,91 @@
 	<div class="cbi-value">
 		<label class="cbi-value-title"><%:Manage%></label>
 		<div class="cbi-value-field">
-			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "samba4")%>"><%:Open Samba settings%></a>
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "netshare")%>"><%:Open Network Share Settings%></a>
 		</div>
 	</div>
 </fieldset>
 
 <!-- ===================== WebDAV ===================== -->
 <fieldset class="cbi-section">
-	<legend><%:WebDAV (gowebdav)%></legend>
-	<% if not webdav.installed then %>
+	<legend>WebDAV</legend>
 	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Instances%></label>
 		<div class="cbi-value-field">
-			<em><%:gowebdav is not installed. Install app-meta-gowebdav from iStore to enable WebDAV sharing.%></em>
-		</div>
-	</div>
-	<% else %>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Status%></label>
-		<div class="cbi-value-field">
-			<% if webdav.running then %>
-				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
-			<% elseif webdav.enabled then %>
-				<span style="color:#ef6c00"><%:Enabled but not running%></span>
+			<% if #webdav_list == 0 then %>
+				<em><%:No WebDAV instance.%></em>
 			<% else %>
-				<span style="color:#c62828"><%:Stopped%></span>
+				<ul style="margin:0;padding-left:1.2em">
+				<% for _, w in ipairs(webdav_list) do %>
+					<li>
+						<%=pcdata(w.share)%> · <%=pcdata(w.user)%> · <code><%=pcdata("http://" .. host .. ":" .. w.port .. "/")%></code><% if w.readonly then %> · <%:Read only%><% end %> ·
+						<% if w.running then %>
+							<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
+						<% else %>
+							<span style="color:#c62828"><%:Stopped%></span>
+						<% end %>
+					</li>
+				<% end %>
+				</ul>
 			<% end %>
-		</div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Listen port%></label>
-		<div class="cbi-value-field"><%=webdav.port%></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Root directory%></label>
-		<div class="cbi-value-field"><code><%=webdav.root%></code></div>
-	</div>
-	<div class="cbi-value">
-		<label class="cbi-value-title"><%:Account%></label>
-		<div class="cbi-value-field">
-			<% if webdav.user ~= "" then %><%=webdav.user%><% else %><em><%:No authentication%></em><% end %>
-			<% if webdav.read_only then %> · <%:Read only%><% end %>
-			<% if webdav.https then %> · HTTPS<% end %>
-			<% if webdav.allow_wan then %> · <span style="color:#ef6c00"><%:reachable from WAN%></span><% end %>
 		</div>
 	</div>
 	<div class="cbi-value">
 		<label class="cbi-value-title"><%:Manage%></label>
 		<div class="cbi-value-field">
-			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "gowebdav")%>"><%:Open WebDAV settings%></a>
-			<% if webdav.running then %>
-			<a class="cbi-button" target="_blank" href="http://<%=luci.http.getenv("SERVER_NAME") or "192.168.100.1"%>:<%=webdav.port%>/"><%:Open Web Interface%></a>
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "netshare")%>"><%:Open Network Share Settings%></a>
+		</div>
+	</div>
+</fieldset>
+
+<!-- ===================== FTP ===================== -->
+<fieldset class="cbi-section">
+	<legend>FTP</legend>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Status%></label>
+		<div class="cbi-value-field">
+			<% if not ns.enabled then %>
+				<span style="color:#c62828"><%:Stopped%></span> (<%:Network Share is disabled.%>)
+			<% elseif ns.ftp_running then %>
+				<span style="color:#2e7d32;font-weight:bold"><%:Running%></span>
+			<% else %>
+				<span style="color:#c62828"><%:Stopped%></span>
+			<% end %>
+			&nbsp;·&nbsp;<%:Port%>: <%=pcdata(ns.ftp_port)%>
+			&nbsp;·&nbsp;FTPS: <% if ns.ftps then %><%:On%><% else %><%:Off%><% end %>
+		</div>
+	</div>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Shared folders%></label>
+		<div class="cbi-value-field">
+			<% if #ftp_shares == 0 then %>
+				<em><%:No FTP share configured.%></em>
+			<% else %>
+				<table class="table" style="width:100%">
+					<tr class="tr table-titles">
+						<th class="th"><%:Name%></th>
+						<th class="th"><%:Users%></th>
+					</tr>
+					<% for _, f in ipairs(ftp_shares) do %>
+					<tr class="tr">
+						<td class="td"><%=pcdata(f.name)%></td>
+						<td class="td">
+							<% if #f.rw > 0 then %><%:Read / Write%>: <%=pcdata(table.concat(f.rw, ", "))%><% end %>
+							<% if #f.ro > 0 then %><% if #f.rw > 0 then %> · <% end %><%:Read only%>: <%=pcdata(table.concat(f.ro, ", "))%><% end %>
+							<% if #f.rw == 0 and #f.ro == 0 then %><em>-</em><% end %>
+						</td>
+					</tr>
+					<% end %>
+				</table>
 			<% end %>
 		</div>
 	</div>
-	<% end %>
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Manage%></label>
+		<div class="cbi-value-field">
+			<a class="cbi-button cbi-button-action" href="<%=luci.dispatcher.build_url("admin", "nas", "netshare")%>"><%:Open Network Share Settings%></a>
+		</div>
+	</div>
 </fieldset>
 
 <!-- ===================== NFS ===================== -->
@@ -133,7 +179,7 @@
 			<% else %>
 				<ul style="margin:0;padding-left:1.2em">
 				<% for _, e in ipairs(nfs.exports) do %>
-					<li><code><%=e%></code></li>
+					<li><code><%=pcdata(e)%></code></li>
 				<% end %>
 				</ul>
 			<% end %>

@@ -1,0 +1,258 @@
+# 网络共享（netshare）页面的简体中文翻译。
+#
+# 覆盖 controller/netshare.lua、model/cbi/netshare.lua、view/netshare/*.htm、
+# view/share_overview/overview.htm 中全部 _()/translate()/<%:...%> 英文串。
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+# ---- 菜单 / 页面标题 ----
+msgid "Network Share"
+msgstr "网络共享"
+
+msgid "Share Overview"
+msgstr "共享总览"
+
+# ---- CBI 顶层说明 ----
+msgid "One entry manages Samba, WebDAV and FTP for a shared directory. Users, shares and protocol switches are stored in /etc/config/netshare."
+msgstr "一条共享条目统一管理同一目录的 Samba、WebDAV 与 FTP。用户、共享与协议开关保存在 /etc/config/netshare。"
+
+# ---- 全局设置 ----
+msgid "General Settings"
+msgstr "常规设置"
+
+msgid "Enable Network Share"
+msgstr "启用网络共享"
+
+msgid "Workgroup"
+msgstr "工作组"
+
+msgid "Description"
+msgstr "描述"
+
+msgid "FTP Port"
+msgstr "FTP 端口"
+
+msgid "FTP port must be 21 or 1024-65535."
+msgstr "FTP 端口必须是 21 或 1024-65535。"
+
+msgid "Enable TLS (FTPS) for FTP"
+msgstr "为 FTP 启用 TLS（FTPS）"
+
+msgid "Off by default: plain FTP only. When enabled a self-signed certificate is generated and explicit FTPS is available on the same port."
+msgstr "默认关闭：仅纯 FTP。开启后会自动生成自签证书，并在同一端口上支持显式 FTPS。"
+
+msgid "WebDAV Base Port"
+msgstr "WebDAV 起始端口"
+
+msgid "WebDAV base port must be 1024-65535."
+msgstr "WebDAV 起始端口必须在 1024-65535 之间。"
+
+msgid "Lower bound for WebDAV ports; each user instance gets its own port from here."
+msgstr "WebDAV 端口分配的下界；每个用户的实例从这里开始各分配一个独立端口。"
+
+# ---- 状态块 ----
+msgid "Status"
+msgstr "状态"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Network Share is disabled."
+msgstr "网络共享已停用。"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Instances"
+msgstr "实例"
+
+msgid "Share"
+msgstr "共享"
+
+msgid "User"
+msgstr "用户"
+
+msgid "Access"
+msgstr "权限"
+
+msgid "Read / Write"
+msgstr "读写"
+
+msgid "Read only"
+msgstr "只读"
+
+msgid "No WebDAV instance"
+msgstr "暂无 WebDAV 实例"
+
+msgid "No WebDAV instance."
+msgstr "暂无 WebDAV 实例。"
+
+# ---- 用户管理 ----
+msgid "Users"
+msgstr "用户"
+
+msgid "Accounts shared by Samba, WebDAV and FTP. An empty password disables login for all protocols."
+msgstr "Samba、WebDAV 与 FTP 共用的账号。密码为空时该账号禁止登录所有协议。"
+
+msgid "Add User"
+msgstr "添加用户"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Username must match A-Z a-z 0-9 _ - (start with a letter or _), max 32 characters; root and nobody are reserved."
+msgstr "用户名只能包含字母、数字、下划线和连字符，必须以字母或下划线开头，最长 32 个字符；root 与 nobody 为保留名。"
+
+msgid "Username already exists."
+msgstr "用户名已存在。"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Leave empty to keep unchanged"
+msgstr "留空表示不修改"
+
+msgid "Stored in plain text. Empty password disables login for all protocols."
+msgstr "明文保存。密码为空时该账号禁止登录所有协议。"
+
+# ---- 共享条目 ----
+msgid "Shares"
+msgstr "共享条目"
+
+msgid "Add Share"
+msgstr "添加共享"
+
+msgid "Each entry shares one directory via Samba, WebDAV and/or FTP. WebDAV runs one instance per user with its own port."
+msgstr "每条共享把同一个目录通过 Samba、WebDAV 和/或 FTP 共享出去。WebDAV 按用户分别启动独立端口的实例。"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Share name must be 1-32 characters of A-Z a-z 0-9 . _ - and must not start with - or ."
+msgstr "共享名长度为 1-32，只能包含字母、数字、点、下划线和连字符，且不能以 - 或 . 开头。"
+
+msgid "Share name already exists."
+msgstr "共享名已存在。"
+
+msgid "Directory"
+msgstr "目录"
+
+msgid "Directory must be an existing directory under /mnt/."
+msgstr "目录必须是 /mnt/ 下已存在的目录。"
+
+msgid "Read / Write users"
+msgstr "读写用户"
+
+msgid "Read-only users"
+msgstr "只读用户"
+
+msgid "Unknown user: "
+msgstr "未知用户："
+
+msgid "WebDAV requires at least one selected user with a non-empty password."
+msgstr "启用 WebDAV 至少需要选择一个已设置密码的用户。"
+
+msgid "Browseable"
+msgstr "可浏览"
+
+msgid "Guest OK"
+msgstr "允许访客"
+
+msgid "Force root"
+msgstr "强制以 root 身份访问"
+
+msgid "Create mask"
+msgstr "创建文件权限掩码"
+
+msgid "Directory mask"
+msgstr "目录权限掩码"
+
+# ---- 目录选择器 ----
+msgid "Select Directory"
+msgstr "选择目录"
+
+msgid "Select This Directory"
+msgstr "选择此目录"
+
+msgid "Select this directory"
+msgstr "选择此目录"
+
+msgid "Up"
+msgstr "上级"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Failed to load directory"
+msgstr "加载目录失败"
+
+msgid "No subdirectories"
+msgstr "没有子目录"
+
+msgid "mounted"
+msgstr "已挂载"
+
+msgid "read-only"
+msgstr "只读"
+
+# ---- 共享总览新增 ----
+msgid "One place to check every file-sharing service on this NAS. This page is read-only; edit everything on the Network Share page."
+msgstr "在这里集中查看本 NAS 上的所有文件共享服务。本页面只读，请到“网络共享”页面修改配置。"
+
+msgid "Shared folders"
+msgstr "共享文件夹"
+
+msgid "No Samba share configured."
+msgstr "尚未配置 Samba 共享。"
+
+msgid "No FTP share configured."
+msgstr "尚未配置 FTP 共享。"
+
+msgid "No NFS export configured."
+msgstr "尚未配置 NFS 导出。"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "hidden"
+msgstr "隐藏"
+
+msgid "Manage"
+msgstr "管理"
+
+msgid "Open Network Share Settings"
+msgstr "打开网络共享设置"
+
+msgid "Open NFS settings"
+msgstr "打开 NFS 设置"
+
+msgid "On"
+msgstr "开"
+
+msgid "Off"
+msgstr "关"
+
+msgid "Exports"
+msgstr "导出"
+
+msgid "Samba (Windows / macOS)"
+msgstr "Samba（Windows / macOS）"
+
+msgid "NFS (Linux / Unix)"
+msgstr "NFS（Linux / Unix）"
+
+msgid "nfs-kernel-server is not installed."
+msgstr "未安装 nfs-kernel-server。"

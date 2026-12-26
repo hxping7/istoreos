@@ -1,0 +1,23 @@
+{
+	"luci-app-netshare": {
+		"description": "Grant access to Network Share (netshare) configuration page",
+		"read": {
+			"uci": [ "netshare", "network" ],
+			"file": {
+				"/var/etc/netshare/*": [ "read" ],
+				"/var/etc/netshare/vsftpd-user/*": [ "read" ],
+				"/var/etc/smb.conf": [ "read" ],
+				"/etc/netshare/tls/*": [ "read" ]
+			}
+		},
+		"write": {
+			"uci": [ "netshare" ],
+			"file": {
+				"/var/etc/netshare/*": [ "write" ],
+				"/var/etc/netshare/vsftpd-user/*": [ "write" ],
+				"/var/etc/smb.conf": [ "write" ],
+				"/etc/netshare/tls/*": [ "write" ]
+			}
+		}
+	}
+}

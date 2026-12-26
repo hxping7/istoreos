@@ -319,6 +319,8 @@ prepare_primary_overlay_after_merge()
 			clean_os_version_files /overlay
 			reset_core_packages /overlay
 			touch /overlay/.upgrading
+			# Xiaobao NAS: ask post-pivot preinit hook to clean the overlay
+			touch /overlay/.xiaobao-overlay-cleanup
 		fi
 		if [ -f /overlay/.upgrading -o -f /overlay/.merged ] ; then
 			if is_overlayfs_use_xattr ; then

@@ -1,0 +1,19 @@
+# Xiaobao NAS: clean stale firmware files from the preserved overlay while
+# keeping user-installed APK apps and configuration. The marker is written by
+# mount_root when it detects an upgrade (rootfs UUID changed or .upgrading).
+xiaobao_overlay_clean() {
+	[ -f /overlay/.xiaobao-overlay-cleanup ] || return 0
+	[ -x /usr/libexec/xiaobao-overlay-clean.sh ] || return 0
+
+	echo "[xiaobao-overlay-clean] marker found, starting cleanup" >> /overlay/xiaobao-overlay-clean.log
+	if /usr/libexec/xiaobao-overlay-clean.sh >> /overlay/xiaobao-overlay-clean.log 2>&1; then
+		rm -f /overlay/.xiaobao-overlay-cleanup
+		echo "[xiaobao-overlay-clean] marker cleared" >> /overlay/xiaobao-overlay-clean.log
+		sync
+	else
+		echo "[xiaobao-overlay-clean] cleanup failed rc=$?, marker kept" >> /overlay/xiaobao-overlay-clean.log
+	fi
+	return 0
+}
+
+boot_hook_add preinit_main xiaobao_overlay_clean

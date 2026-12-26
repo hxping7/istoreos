@@ -1,0 +1,777 @@
+#!/bin/sh /etc/rc.common
+# netshare —— 统一网络共享（Samba / WebDAV / FTP）
+#
+# 唯一数据源：/etc/config/netshare（见 docs/统一网络共享-开发契约.md §3）
+# 本脚本只做「读 uci → 调纯函数 → 落盘 / 挂载 / 起 procd 实例」：
+#   * Samba  ：生成 /var/etc/smb.conf，procd 起 smbd -F / nmbd -F
+#   * WebDAV ：每个（共享 × 协议用户）一个 gowebdav 实例 + 独立端口（webdav_ports 持久化）
+#   * FTP    ：每个用户一棵 chroot 根目录树 /var/etc/netshare/ftp/<user>/<共享名>（bind mount，
+#              只读共享再 remount,ro,bind），procd 起 vsftpd；FTPS 全局勾选
+#   * 账号   ：config user 同步到 unix 账号 + smbpasswd（目标组 smbusers）
+
+START=60
+STOP=10
+USE_PROCD=1
+
+NS_SMB_CONF="/var/etc/smb.conf"
+NS_ETC="/var/etc/netshare"
+NS_FTP_ROOT="/var/etc/netshare/ftp"
+NS_VSFTPD_USER="/var/etc/netshare/vsftpd-user"
+NS_VSFTPD_CONF="/var/etc/netshare/vsftpd.conf"
+NS_TLS_DIR="/etc/netshare/tls"
+NS_TLS_CRT="/etc/netshare/tls/vsftpd.crt"
+NS_TLS_KEY="/etc/netshare/tls/vsftpd.key"
+NS_SMB_GROUP="smbusers"
+
+NS_ENABLED=1
+NS_WORKGROUP="WORKGROUP"
+NS_DESCRIPTION="Xiaobao NAS"
+NS_FTP_PORT="21"
+NS_FTPS=0
+NS_BASE_PORT="6086"
+
+NS_USER_WANTED=" "
+NS_SMB_GID=""
+NS_SHARES=" "
+NS_PROTO_USERS=""
+NS_PW=""
+NS_RW=""
+NS_RO=""
+NS_VALID=""
+NS_FTP_USERS=" "
+NS_FTP_ACTIVE=0
+
+[ -f /usr/lib/netshare/ns-lib.sh ] && . /usr/lib/netshare/ns-lib.sh
+
+ns_log() {
+	logger -t netshare "$@" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------------------
+# 读取 main 全局设置（缺省值同契约 §3）
+# ---------------------------------------------------------------------------
+ns_main_load() {
+	NS_ENABLED=1
+	NS_WORKGROUP="WORKGROUP"
+	NS_DESCRIPTION="Xiaobao NAS"
+	NS_FTP_PORT="21"
+	NS_FTPS=0
+	NS_BASE_PORT="6086"
+	config_get_bool NS_ENABLED main enabled 1
+	config_get NS_WORKGROUP main workgroup "WORKGROUP"
+	config_get NS_DESCRIPTION main description "Xiaobao NAS"
+	config_get NS_FTP_PORT main ftp_port "21"
+	config_get_bool NS_FTPS main ftps 0
+	config_get NS_BASE_PORT main webdav_base_port "6086"
+	case "$NS_FTP_PORT" in
+		''|*[!0-9]*) NS_FTP_PORT=21 ;;
+	esac
+	case "$NS_BASE_PORT" in
+		''|*[!0-9]*) NS_BASE_PORT=6086 ;;
+	esac
+	[ -n "$NS_WORKGROUP" ] || NS_WORKGROUP="WORKGROUP"
+	[ -n "$NS_DESCRIPTION" ] || NS_DESCRIPTION="Xiaobao NAS"
+}
+
+# ---------------------------------------------------------------------------
+# 账号同步（移植自 patches/samba4-samba-users.patch 的 smb_* 逻辑）
+# ---------------------------------------------------------------------------
+ns_group_members() {
+	grep -s "^${NS_SMB_GROUP}:" /etc/group | cut -d: -f4 | tr ',' ' '
+}
+
+ns_group_has() {
+	case " $(ns_group_members) " in
+		*" $1 "*) return 0 ;;
+	esac
+	return 1
+}
+
+ns_group_rewrite() {
+	awk -F: -v group="$NS_SMB_GROUP" -v members="$1" \
+		'$1 == group { $4 = members } { print }' OFS=: /etc/group > "/etc/group.$$" &&
+		cat "/etc/group.$$" > /etc/group
+	rm -f "/etc/group.$$"
+}
+
+ns_group_add_user() {
+	local members
+	ns_group_has "$1" && return 0
+	lock /var/lock/group 2>/dev/null
+	members="$(grep -s "^${NS_SMB_GROUP}:" /etc/group | cut -d: -f4)"
+	ns_group_rewrite "${members:+$members,}$1"
+	lock -u /var/lock/group 2>/dev/null
+	return 0
+}
+
+ns_group_del_user() {
+	local m rest=""
+	ns_group_has "$1" || return 0
+	lock /var/lock/group 2>/dev/null
+	for m in $(ns_group_members); do
+		[ "$m" = "$1" ] && continue
+		rest="${rest:+$rest,}$m"
+	done
+	ns_group_rewrite "$rest"
+	lock -u /var/lock/group 2>/dev/null
+	return 0
+}
+
+ns_user_collect() {
+	local name
+	config_get name "$1" name ""
+	NS_USER_WANTED="$NS_USER_WANTED $name "
+}
+
+# 把 config user 同步为系统账号 + /etc/shadow + smbpasswd 条目
+ns_user_apply() {
+	local cfg="$1" name pw uid
+	config_get name "$cfg" name ""
+	config_get pw "$cfg" password ""
+
+	if ! ns_user_valid "$name"; then
+		ns_log "user '$cfg': invalid username '$name', skipped"
+		return 0
+	fi
+
+	uid="$(awk -F: -v user="$name" '$1 == user { print $3; exit }' /etc/passwd 2>/dev/null)"
+	if [ -n "$uid" ] && [ "$uid" -lt 1000 ] 2>/dev/null; then
+		ns_log "user '$cfg': '$name' is a system account, skipped"
+		return 0
+	fi
+
+	if ! user_exists "$name"; then
+		if [ -n "$NS_SMB_GID" ] && command -v user_add >/dev/null 2>&1; then
+			user_add "$name" "" "$NS_SMB_GID" "Network share user" || \
+				ns_log "user '$name': cannot create unix account"
+		else
+			/usr/sbin/useradd -M -s /bin/false -G "$NS_SMB_GROUP" "$name" >/dev/null 2>&1 || \
+				ns_log "user '$name': cannot create unix account"
+		fi
+	fi
+	ns_group_add_user "$name"
+
+	# vsftpd 登录时会先 chdir 到 passwd 里的 home；OpenWrt user_add 给的 /var/run/<name> 在 tmpfs 上，每次 start 都要确保存在
+	local home
+	home="$(awk -F: -v u="$name" '$1 == u { print $6; exit }' /etc/passwd 2>/dev/null)"
+	if [ -n "$home" ]; then
+		mkdir -p "$home" 2>/dev/null || ns_log "user '$name': cannot create home directory '$home'"
+	fi
+
+	if [ -z "$pw" ]; then
+		# 空密码：三协议均禁止登录（SMB 删除条目；FTP/WebDAV 由 init 跳过）
+		smbpasswd -L -c "$NS_SMB_CONF" -x "$name" >/dev/null 2>&1
+		if command -v passwd >/dev/null 2>&1; then
+			passwd -d "$name" >/dev/null 2>&1
+		else
+			printf '%s:*\n' "$name" | chpasswd >/dev/null 2>&1
+		fi
+		ns_log "user '$name' has no password, login disabled"
+	else
+		# busybox chpasswd 读 "user:password" 行；-c SHA512 显式写 $6$ 哈希（默认是 $2a$ bcrypt）。
+		# 旧写法 printf '%s\n%s\n' "$pw" "$pw" 会被当成两行用户名解析 → 恒失败（NS-D1）。
+		printf '%s:%s\n' "$name" "$pw" | chpasswd -c SHA512 >/dev/null 2>&1 ||
+			ns_log "user '$name': cannot set unix password"
+		printf '%s\n%s\n' "$pw" "$pw" | smbpasswd -L -c "$NS_SMB_CONF" -a -s "$name" >/dev/null 2>&1 ||
+			ns_log "user '$name': cannot set samba password"
+	fi
+	return 0
+}
+
+ns_sync_users() {
+	local m
+	[ -x /usr/bin/smbpasswd ] || return 0
+
+	NS_USER_WANTED=" "
+	config_foreach ns_user_collect user
+
+	# 从配置移除的旧托管账号：删 smbpasswd 条目并从托管组移除（unix 账号保留，避免破坏文件属主）
+	for m in $(ns_group_members); do
+		case "$NS_USER_WANTED" in
+			*" $m "*) ;;
+			*)
+				smbpasswd -L -c "$NS_SMB_CONF" -x "$m" >/dev/null 2>&1
+				ns_group_del_user "$m"
+				;;
+		esac
+	done
+
+	NS_SMB_GID="$(group_add_next "$NS_SMB_GROUP" 2>/dev/null)"
+	config_foreach ns_user_apply user
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# 用户密码缓存（仅有效用户名；config user 段）
+# ---------------------------------------------------------------------------
+ns_collect_users() {
+	NS_U_ALL=" "
+	config_foreach ns_user_store user
+}
+
+ns_user_store() {
+	local name pw
+	config_get name "$1" name ""
+	config_get pw "$1" password ""
+	ns_user_valid "$name" || return 0
+	eval "NS_PW_${name}=\$pw"
+	NS_U_ALL="$NS_U_ALL$name "
+}
+
+# 取出用户明文密码到 NS_PW；用户不存在返回 1
+ns_user_get_pw() {
+	local name="$1"
+	case "$name" in
+		''|*[!A-Za-z0-9_-]*) return 1 ;;
+	esac
+	eval "[ -n \"\${NS_PW_${name}+x}\" ]" 2>/dev/null || return 1
+	eval "NS_PW=\$NS_PW_${name}"
+	return 0
+}
+
+# 计算共享的协议用户（rw_users 在前、ro_users 后；去重；需有效名+已定义+密码非空）
+# 结果放 NS_PROTO_USERS
+ns_share_proto_users() {
+	local cfg="$1" rw_raw ro_raw u seen=" "
+	NS_PROTO_USERS=""
+	config_get rw_raw "$cfg" rw_users ""
+	config_get ro_raw "$cfg" ro_users ""
+	rw_raw="$(ns_smb_list "$rw_raw")"
+	ro_raw="$(ns_smb_list "$ro_raw")"
+	for u in $rw_raw $ro_raw; do
+		case "$seen" in
+			*" $u "*) continue ;;
+		esac
+		seen="$seen$u "
+		if ! ns_user_valid "$u"; then
+			ns_log "share '$cfg': invalid user '$u' ignored"
+			continue
+		fi
+		if ! ns_user_get_pw "$u"; then
+			ns_log "share '$cfg': unknown user '$u' ignored"
+			continue
+		fi
+		[ -n "$NS_PW" ] || continue
+		NS_PROTO_USERS="${NS_PROTO_USERS:+$NS_PROTO_USERS }$u"
+	done
+}
+
+# 计算共享的 rw / ro / valid 名单（rw 优先），放 NS_RW / NS_RO / NS_VALID
+ns_share_roles() {
+	local cfg="$1" rw_raw ro_raw u seen=" " role
+	NS_RW=""
+	NS_RO=""
+	NS_VALID=""
+	config_get rw_raw "$cfg" rw_users ""
+	config_get ro_raw "$cfg" ro_users ""
+	rw_raw="$(ns_smb_list "$rw_raw")"
+	ro_raw="$(ns_smb_list "$ro_raw")"
+	for u in $rw_raw $ro_raw; do
+		case "$seen" in
+			*" $u "*) continue ;;
+		esac
+		seen="$seen$u "
+		# 契约 §3：rw/ro 里不存在/不合法的用户名忽略并记 log；空密码用户不允许任何协议登录
+		if ! ns_user_valid "$u"; then
+			ns_log "share '$cfg': invalid user '$u' ignored"
+			continue
+		fi
+		if ! ns_user_get_pw "$u"; then
+			ns_log "share '$cfg': unknown user '$u' ignored"
+			continue
+		fi
+		[ -n "$NS_PW" ] || continue
+		role="$(ns_resolve_role "$u" "$rw_raw" "$ro_raw")"
+		case "$role" in
+			rw) NS_RW="${NS_RW:+$NS_RW }$u" ;;
+			ro) NS_RO="${NS_RO:+$NS_RO }$u" ;;
+			*) continue ;;
+		esac
+		NS_VALID="${NS_VALID:+$NS_VALID }$u"
+	done
+}
+
+# ---------------------------------------------------------------------------
+# /var/etc/smb.conf
+# ---------------------------------------------------------------------------
+ns_netbios_name() {
+	local d="$1" h
+	d="$(printf '%s' "$d" | tr -d ' \t')"
+	if [ -z "$d" ]; then
+		h="$(sed 's/\..*//' /proc/sys/kernel/hostname 2>/dev/null)"
+		d="$(printf '%s' "${h:-OpenWrt}" | tr -d ' \t')"
+	fi
+	[ -n "$d" ] || d="OpenWrt"
+	printf '%s' "$d" | cut -c1-15
+}
+
+ns_smb_interfaces() {
+	# 恒以 lo 开头：smbd 不监听 lo 时本机 smbclient //127.0.0.1 会 NT_STATUS_CONNECTION_REFUSED（NS-D3），
+	# 本机工具 / 容器 / 容器网络都要走 127.0.0.1:445。其余网卡按 up 状态追加。
+	local out="lo" d dev cand
+	for d in /sys/class/net/*; do
+		[ -e "$d" ] || continue
+		dev="${d##*/}"
+		[ "$dev" = "lo" ] && continue
+		[ "$(cat "$d/operstate" 2>/dev/null)" = "up" ] || continue
+		out="${out:+$out }$dev"
+	done
+	if [ "$out" = "lo" ]; then
+		cand="$(ip -o link 2>/dev/null | awk -F': ' '{print $2}' | awk -F'@' '{print $1}' | grep -vx lo | head -n 1)"
+		if [ -n "$cand" ]; then
+			out="lo $cand"
+		else
+			out="lo br-lan"
+		fi
+	fi
+	printf '%s\n' "$out"
+}
+
+ns_smb_add_share() {
+	local cfg="$1" name path enabled samba fr br gk cm dm
+	config_get_bool enabled "$cfg" enabled 1
+	config_get_bool samba "$cfg" samba 0
+	[ "$enabled" = "1" ] && [ "$samba" = "1" ] || return 0
+	config_get name "$cfg" name ""
+	config_get path "$cfg" path ""
+	if [ -z "$name" ] || [ -z "$path" ]; then
+		ns_log "share '$cfg': missing name/path, samba section skipped"
+		return 0
+	fi
+	if ! ns_share_name_valid "$name"; then
+		ns_log "share '$cfg': invalid share name '$name', samba section skipped"
+		return 0
+	fi
+	ns_share_roles "$cfg"
+	config_get_bool fr "$cfg" force_root 1
+	config_get cm "$cfg" create_mask "0666"
+	config_get dm "$cfg" dir_mask "0777"
+	config_get_bool br "$cfg" browseable 1
+	config_get_bool gk "$cfg" guest_ok 0
+	{
+		printf '\n[%s]\n' "$name"
+		printf '\tpath = %s\n' "$(ns_smb_escape "$path")"
+		printf '\tcomment = %s\n' "$NS_DESCRIPTION"
+		printf '\tread only = yes\n'
+		[ -n "$NS_RW" ] && printf '\twrite list = %s\n' "$NS_RW"
+		[ -n "$NS_RO" ] && printf '\tread list = %s\n' "$NS_RO"
+		[ -n "$NS_VALID" ] && printf '\tvalid users = %s\n' "$NS_VALID"
+		if [ "$fr" = "1" ]; then
+			printf '\tforce user = root\n'
+			printf '\tforce group = root\n'
+		fi
+		[ -n "$cm" ] && printf '\tcreate mask = %s\n' "$cm"
+		[ -n "$dm" ] && printf '\tdirectory mask = %s\n' "$dm"
+		[ "$br" = "1" ] && printf '\tbrowseable = yes\n' || printf '\tbrowseable = no\n'
+		[ "$gk" = "1" ] && printf '\tguest ok = yes\n' || printf '\tguest ok = no\n'
+	} >> "$NS_SMB_CONF"
+}
+
+ns_gen_smb_conf() {
+	{
+		printf '[global]\n'
+		printf '\tnetbios name = %s\n' "$(ns_netbios_name "$NS_DESCRIPTION")"
+		printf '\tserver string = %s\n' "$NS_DESCRIPTION"
+		printf '\tworkgroup = %s\n' "$NS_WORKGROUP"
+		printf '\tinterfaces = %s\n' "$(ns_smb_interfaces)"
+		printf '\tbind interfaces only = yes\n'
+		printf '\tsecurity = user\n'
+		printf '\tpassdb backend = smbpasswd\n'
+		printf '\tinvalid users = root\n'
+		printf '\tmap to guest = Bad User\n'
+		printf '\tnull passwords = yes\n'
+		printf '\tload printers = No\n'
+		printf '\tdisable spoolss = yes\n'
+		printf '\tunix charset = UTF-8\n'
+		printf '\tdeadtime = 15\n'
+		printf '\tenable core files = no\n'
+	} > "$NS_SMB_CONF"
+	config_foreach ns_smb_add_share share
+}
+
+# ---------------------------------------------------------------------------
+# WebDAV 端口分配（仅变化时 commit）
+# ---------------------------------------------------------------------------
+ns_share_collect() {
+	NS_SHARES="$NS_SHARES$1 "
+}
+
+ns_alloc_webdav_ports() {
+	local cfg enabled webdav old users new used=" " changed=0 pair
+	NS_SHARES=" "
+	config_foreach ns_share_collect share
+	for cfg in $NS_SHARES; do
+		config_get_bool enabled "$cfg" enabled 1
+		config_get_bool webdav "$cfg" webdav 0
+		config_get old "$cfg" webdav_ports ""
+		if [ "$enabled" = "1" ] && [ "$webdav" = "1" ]; then
+			ns_share_proto_users "$cfg"
+			users="$NS_PROTO_USERS"
+			if [ -z "$users" ]; then
+				ns_log "share '$cfg': webdav enabled but no valid user with password"
+			fi
+			new="$(ns_alloc_ports "$old" "$users" "$NS_BASE_PORT" "$used")"
+			for pair in $new; do
+				used="$used${pair#*=} "
+			done
+		else
+			# 停用或未勾 WebDAV：清掉不再需要的旧端口
+			new=""
+		fi
+		if [ "$new" != "$old" ]; then
+			uci -q set "netshare.$cfg.webdav_ports=$new"
+			changed=1
+		fi
+	done
+	[ "$changed" = "1" ] && uci -q commit netshare
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# FTP（vsftpd）文件、bind 挂载、FTPS 证书
+# ---------------------------------------------------------------------------
+# 规范路径：OpenWrt 上 /var 是 /tmp 的软链，/proc/mounts 里登记的是规范路径
+# /tmp/etc/netshare/ftp/...，而脚本里用的是 /var/etc/netshare/ftp/...；
+# 直接 grep 非规范路径永远不命中（NS-D2）。所有 /proc/mounts 比较一律走规范路径。
+ns_canon() {
+	local p
+	p="$(readlink -f "$1" 2>/dev/null)"
+	[ -n "$p" ] || p="$1"
+	printf '%s\n' "$p"
+}
+
+ns_is_mounted() {
+	grep -qs " $1 " /proc/mounts 2>/dev/null
+}
+
+# 卸掉目录上的所有挂载层（含叠层/ghost）；卸干净返回 0，卸不掉返回 1。
+ns_umount_dir() {
+	local d="$1" n=0
+	while ns_is_mounted "$d"; do
+		umount "$d" >/dev/null 2>&1 || return 1
+		n=$((n + 1))
+		[ "$n" -ge 16 ] && return 1
+	done
+	return 0
+}
+
+ns_ftp_umount_all() {
+	local root real d u
+	root="$(ns_canon "$NS_FTP_ROOT")"
+	for d in "$root"/*/*; do
+		[ -d "$d" ] || continue
+		real="$(ns_canon "$d")"
+		if ! ns_umount_dir "$real"; then
+			ns_log "cannot umount $real"
+			continue
+		fi
+		rmdir "$real" 2>/dev/null
+	done
+	for u in "$root"/*; do
+		[ -d "$u" ] && rmdir "$u" 2>/dev/null
+	done
+	# 旧版本/异常情况下可能在非规范路径上留了登记（兜底再扫一遍，不致命）
+	if [ "$root" != "$NS_FTP_ROOT" ]; then
+		for d in "$NS_FTP_ROOT"/*/*; do
+			[ -d "$d" ] || continue
+			ns_umount_dir "$d" && rmdir "$d" 2>/dev/null
+		done
+		for u in "$NS_FTP_ROOT"/*; do
+			[ -d "$u" ] && rmdir "$u" 2>/dev/null
+		done
+	fi
+	return 0
+}
+
+ns_ftp_write_conf() {
+	{
+		printf 'listen=YES\n'
+		printf 'listen_port=%s\n' "$NS_FTP_PORT"
+		printf 'background=NO\n'
+		printf 'anonymous_enable=NO\n'
+		printf 'local_enable=YES\n'
+		printf 'write_enable=YES\n'
+		printf 'local_umask=022\n'
+		printf 'chroot_local_user=YES\n'
+		printf 'allow_writeable_chroot=YES\n'
+		printf 'check_shell=NO\n'
+		printf 'secure_chroot_dir=/var/run/vsftpd\n'
+		printf 'user_config_dir=%s\n' "$NS_VSFTPD_USER"
+		printf 'pasv_enable=YES\n'
+		printf 'pasv_min_port=50000\n'
+		printf 'pasv_max_port=50100\n'
+		printf 'session_support=NO\n'
+		printf 'seccomp_sandbox=NO\n'
+		if [ "$NS_FTPS" = "1" ]; then
+			# 本树 vsftpd 3.0.5 的 TLS 选项名是 ssl_tlsv12（写 ssl_tlsv1_2 会 rc=2 静默退出）
+			printf 'ssl_enable=YES\n'
+			printf 'ssl_tlsv12=YES\n'
+			printf 'ssl_tlsv13=NO\n'
+			printf 'ssl_tlsv1=NO\n'
+			printf 'ssl_tlsv11=NO\n'
+			printf 'ssl_sslv2=NO\n'
+			printf 'ssl_sslv3=NO\n'
+			printf 'force_local_logins_ssl=NO\n'
+			printf 'force_local_data_ssl=NO\n'
+			printf 'rsa_cert_file=%s\n' "$NS_TLS_CRT"
+			printf 'rsa_private_key_file=%s\n' "$NS_TLS_KEY"
+		fi
+	} > "$NS_VSFTPD_CONF"
+}
+
+ns_ftp_add_share() {
+	local cfg="$1" name path enabled ftp rw_raw ro_raw u role dir dreal uid gid cnt
+	config_get_bool enabled "$cfg" enabled 1
+	config_get_bool ftp "$cfg" ftp 0
+	[ "$enabled" = "1" ] && [ "$ftp" = "1" ] || return 0
+	config_get name "$cfg" name ""
+	config_get path "$cfg" path ""
+	if ! ns_share_name_valid "$name"; then
+		ns_log "share '$cfg': invalid share name '$name', ftp skipped"
+		return 0
+	fi
+	if [ -z "$path" ] || [ ! -d "$path" ]; then
+		ns_log "share '$name': path '$path' does not exist, ftp skipped"
+		return 0
+	fi
+	ns_share_proto_users "$cfg"
+	if [ -z "$NS_PROTO_USERS" ]; then
+		ns_log "share '$name': ftp enabled but no valid user with password"
+		return 0
+	fi
+	NS_FTP_ACTIVE=1
+	config_get rw_raw "$cfg" rw_users ""
+	config_get ro_raw "$cfg" ro_users ""
+	for u in $NS_PROTO_USERS; do
+		role="$(ns_resolve_role "$u" "$rw_raw" "$ro_raw")"
+		dir="$NS_FTP_ROOT/$u/$name"
+		mkdir -p "$dir" || { ns_log "cannot create $dir"; continue; }
+		dreal="$(ns_canon "$dir")"
+		# 防 ghost：busybox mount 在目标已是挂载点时会在源路径再叠一层 ghost 挂载（NS-D2），
+		# 所以 bind 前目标必须是干净的；卸不掉就放弃本次挂载，绝不叠挂。
+		if ns_is_mounted "$dreal" && ! ns_umount_dir "$dreal"; then
+			ns_log "share '$name': target $dreal is still mounted, skip mount for user '$u'"
+			continue
+		fi
+		if [ "$role" = "ro" ]; then
+			# 只读：普通 bind + remount,ro,bind（内核层拒绝写入）
+			if ! mount --bind "$path" "$dreal"; then
+				ns_log "share '$name': bind mount failed for user '$u'"
+				continue
+			fi
+			mount -o remount,ro,bind "$dreal" >/dev/null 2>&1 ||
+				ns_log "share '$name': cannot remount read-only for user '$u'"
+		else
+			# 读写：idmapped bind mount（磁盘 root 映射成登录用户 uid/gid，FTP 可读可写可新建，落盘仍 root:root）。
+			# NS-D5：必须同时映射 uid 和 gid，不能只写 b:0:$uid:1 ——
+			#   内核建新文件前查 fsuidgid_has_mapping()：fsgid 不在映射范围就直接 EOVERFLOW（vsftpd 报 553 Could not create file），
+			#   只有「覆盖已有文件」不受影响，表现为新建全失败、覆盖却成功。
+			#   宿主的 smbusers 组 gid 与本用户 uid 数值不同（32771 vs 32773），所以用 util-linux 的空格分隔双段写法：
+			#   X-mount.idmap="u:0:<uid>:1 g:0:<gid>:1"
+			uid="$(awk -F: -v u="$u" '$1 == u { print $3; exit }' /etc/passwd 2>/dev/null)"
+			gid="$(awk -F: -v u="$u" '$1 == u { print $4; exit }' /etc/passwd 2>/dev/null)"
+			if [ -z "$uid" ] || [ -z "$gid" ]; then
+				ns_log "share '$name': no unix uid/gid for user '$u', ftp mount skipped"
+				continue
+			fi
+			if ! mount --bind -o "X-mount.idmap=u:0:$uid:1 g:0:$gid:1" "$path" "$dreal"; then
+				ns_log "share '$name': idmapped bind mount failed for user '$u'"
+				continue
+			fi
+		fi
+		# 自检：目标规范路径在 /proc/mounts 里必须恰有 1 条记录（不叠层）；否则卸掉本次挂载并跳过。
+		cnt="$(grep -cs " $dreal " /proc/mounts 2>/dev/null)"
+		[ -n "$cnt" ] || cnt=0
+		if [ "$cnt" != "1" ]; then
+			ns_log "share '$name': unexpected mount count $cnt for $dreal, rolling back"
+			ns_umount_dir "$dreal" || true
+			continue
+		fi
+		case "$NS_FTP_USERS" in
+			*" $u "*) ;;
+			*) NS_FTP_USERS="$NS_FTP_USERS$u " ;;
+		esac
+	done
+	return 0
+}
+
+ns_ftp_apply() {
+	local u f
+	NS_FTP_ACTIVE=0
+	NS_FTP_USERS=" "
+	ns_ftp_write_conf
+	config_foreach ns_ftp_add_share share
+	for u in $NS_FTP_USERS; do
+		printf 'local_root=%s\n' "$NS_FTP_ROOT/$u" > "$NS_VSFTPD_USER/$u"
+	done
+	# NS-D6：清掉不再拥有 FTP 访问权的用户的残留 vsftpd-user/<user>（删用户、取消所有共享的 FTP 勾选、
+	# 或密码被清空）。否则旧配置文件一直留在 tmpfs 里：vsftpd 仍按旧 local_root 认这个 unix 账号
+	# （目录已被 ns_ftp_umount_all 清掉时登录 500；若之后同名共享重建又会被放进来）。
+	# 只保留本次实际挂载成功的 NS_FTP_USERS 白名单；用户名校验规则保证不含通配符。
+	for f in "$NS_VSFTPD_USER"/*; do
+		[ -f "$f" ] || continue
+		u="${f##*/}"
+		case "$NS_FTP_USERS" in
+			*" $u "*) ;;
+			*) rm -f "$f" ;;
+		esac
+	done
+	return 0
+}
+
+ns_ftp_tls_cert() {
+	[ "$NS_FTPS" = "1" ] || return 0
+	[ -f "$NS_TLS_CRT" ] && [ -f "$NS_TLS_KEY" ] && return 0
+	mkdir -p "$NS_TLS_DIR" 2>/dev/null
+	openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
+		-keyout "$NS_TLS_KEY" -out "$NS_TLS_CRT" \
+		-subj "/CN=iStoreOS" >/dev/null 2>&1 ||
+		ns_log "cannot generate FTPS certificate"
+	[ -f "$NS_TLS_KEY" ] && chmod 600 "$NS_TLS_KEY" 2>/dev/null
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# ns_apply：幂等生成全部运行期配置（可由测试直接调用）
+# ---------------------------------------------------------------------------
+ns_apply() {
+	config_load netshare
+	ns_main_load
+
+	# 先清掉旧 bind 挂载（重复执行干净）
+	ns_ftp_umount_all
+
+	# Samba 运行目录必须每次启动预建：/var 是 tmpfs，重启后 /var/run/samba 不存在，
+	# smbd/nmbd 会因 mkdir /var/run/samba/ncalrpc、/var/run/samba/nmbd 失败而崩溃（NS-D4）。
+	mkdir -p /var/etc "$NS_ETC" "$NS_VSFTPD_USER" "$NS_FTP_ROOT" /var/run/vsftpd \
+		/var/lib/samba /var/cache/samba /var/lock /var/run/samba /var/log/samba 2>/dev/null
+	chmod 0755 /var/lock /var/cache/samba /var/run/samba /var/log/samba 2>/dev/null
+
+	if [ "$NS_ENABLED" != "1" ]; then
+		# 全部停用：生成空配置并返回，start_service 不再注册任何实例
+		printf '[global]\n' > "$NS_SMB_CONF"
+		: > "$NS_VSFTPD_CONF"
+		rm -f "$NS_VSFTPD_USER"/* 2>/dev/null
+		NS_SHARES=" "
+		NS_FTP_ACTIVE=0
+		ns_log "disabled; all protocols stopped"
+		return 0
+	fi
+
+	ns_collect_users
+
+	# 先落 smb.conf（smbpasswd -c 需要可读的配置文件），再同步账号
+	ns_gen_smb_conf
+	[ -e /etc/samba/smb.conf ] || { mkdir -p /etc/samba 2>/dev/null; ln -sf "$NS_SMB_CONF" /etc/samba/smb.conf 2>/dev/null; }
+
+	ns_sync_users
+
+	ns_alloc_webdav_ports
+
+	ns_ftp_apply
+
+	ns_ftp_tls_cert
+
+	# 端口回写已 commit：重新加载，供 start_service 使用最新的 webdav_ports
+	config_load netshare
+	ns_main_load
+	return 0
+}
+
+# ---------------------------------------------------------------------------
+# procd
+# ---------------------------------------------------------------------------
+ns_boot() {
+	mkdir -p /var/etc "$NS_ETC" "$NS_VSFTPD_USER" "$NS_FTP_ROOT" /var/run/vsftpd \
+		/var/lib/samba /var/cache/samba /var/lock /var/run/samba /var/log/samba 2>/dev/null
+	return 0
+}
+
+boot() {
+	ns_boot
+	config_load netshare
+	config_get_bool _ns_en main enabled 1
+	[ "$_ns_en" = "1" ] && start
+	return 0
+}
+
+start_service() {
+	local cfg name path ports pair user port pw role rw_raw ro_raw enabled webdav
+
+	ns_apply
+
+	if [ "$NS_ENABLED" != "1" ]; then
+		ns_log "netshare disabled, no service registered"
+		return 0
+	fi
+
+	# ---- Samba ----
+	procd_open_instance smbd
+	procd_set_param command /usr/sbin/smbd -F -s /var/etc/smb.conf
+	procd_set_param respawn
+	procd_set_param stdout 0
+	procd_set_param stderr 0
+	procd_close_instance
+
+	procd_open_instance nmbd
+	procd_set_param command /usr/sbin/nmbd -F -s /var/etc/smb.conf
+	procd_set_param respawn
+	procd_set_param stdout 0
+	procd_set_param stderr 0
+	procd_close_instance
+
+	# ---- WebDAV ----
+	if [ -x /usr/bin/gowebdav ]; then
+		for cfg in $NS_SHARES; do
+			config_get_bool enabled "$cfg" enabled 1
+			config_get_bool webdav "$cfg" webdav 0
+			[ "$enabled" = "1" ] && [ "$webdav" = "1" ] || continue
+			config_get name "$cfg" name ""
+			config_get path "$cfg" path ""
+			config_get ports "$cfg" webdav_ports ""
+			config_get rw_raw "$cfg" rw_users ""
+			config_get ro_raw "$cfg" ro_users ""
+			for pair in $ports; do
+				user="${pair%%=*}"
+				port="${pair#*=}"
+				ns_user_get_pw "$user" || continue
+				pw="$NS_PW"
+				role="$(ns_resolve_role "$user" "$rw_raw" "$ro_raw")"
+				procd_open_instance "webdav_${name}_${user}"
+				procd_set_param command /usr/bin/gowebdav -dir "$path" -http ":$port" -user "$user" -password "$pw"
+				[ "$role" = "ro" ] && procd_append_param command -read-only
+				procd_set_param respawn
+				procd_set_param stdout 0
+				procd_set_param stderr 0
+				procd_close_instance
+			done
+		done
+	else
+		ns_log "gowebdav binary missing (/usr/bin/gowebdav); webdav instances skipped"
+	fi
+
+	# ---- FTP ----
+	if [ "$NS_FTP_ACTIVE" = "1" ]; then
+		procd_open_instance vsftpd
+		procd_set_param command /usr/sbin/vsftpd /var/etc/netshare/vsftpd.conf
+		procd_set_param respawn
+		procd_set_param stdout 0
+		procd_set_param stderr 0
+		procd_close_instance
+	fi
+	return 0
+}
+
+stop_service() {
+	ns_ftp_umount_all
+	return 0
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "netshare"
+}

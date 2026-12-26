@@ -1,11 +1,7 @@
--- D3: 统一共享总览（Samba / WebDAV / NFS）
+-- 共享总览（Samba / WebDAV / FTP / NFS）
 --
--- 背景：21.02.3 有 unishare 统一共享页；24.10 没有 unishare，共享能力拆成
---   samba4（LuCI: luci-app-samba4） + gowebdav（商店 luci-app-gowebdav） + nfs。
---   本控制器只做"只读聚合 + 跳转"，不复制各应用的配置逻辑，避免双写冲突。
---
--- 依赖：luci-lua-runtime（镜像已 =y）、luci-base。
--- 设计原则：任何一项服务缺失/未装都不能让页面 500，全部走防御式读取。
+-- 数据源：/etc/config/netshare（唯一）+ 少量 pgrep 探活；NFS 部分保留原样（读 nfsd）。
+-- 本控制器只做只读聚合 + 跳转，任何一项缺失都不能让页面 500，全部走防御式读取。
 
 module("luci.controller.share_overview", package.seeall)
 
@@ -27,68 +23,119 @@ local function uget(c, cfg, sect, opt)
     return nil
 end
 
-local function collect_samba(c)
-    local d = {
-        installed = true,
-        running = running("/etc/init.d/samba4 running"),
-        enabled = running("/etc/init.d/samba4 enabled"),
-        workgroup = uget(c, "samba4", "samba", "workgroup") or "-",
-        description = uget(c, "samba4", "samba", "description") or "-",
-        shares = {}
-    }
-    pcall(function()
-        c:foreach("samba4", "sambashare", function(s)
-            d.shares[#d.shares + 1] = {
-                name = s.name or "-",
-                path = s.path or "-",
-                read_only = (s.read_only == "1"),
-                browseable = (s.browseable ~= "0")
-            }
-        end)
-    end)
-    return d
+-- UCI 里的 list 字段经 cursor 读出来可能是 table（数组）或字符串，统一成数组
+local function to_list(v)
+    local out = {}
+    local function add(x)
+        if type(x) == "table" then
+            for _, y in ipairs(x) do add(y) end
+        elseif type(x) == "string" then
+            for w in x:gmatch("[^%s,]+") do out[#out + 1] = w end
+        end
+    end
+    add(v)
+    return out
 end
 
-local function collect_gowebdav(c)
+-- rw / ro 名单（rw 优先；rw、ro 都出现的用户算 rw）
+local function split_roles(sh)
+    local rwset, roset, rw, ro = {}, {}, {}, {}
+    for _, u in ipairs(to_list(sh.rw_users)) do
+        if not rwset[u] then rwset[u] = true; rw[#rw + 1] = u end
+    end
+    for _, u in ipairs(to_list(sh.ro_users)) do
+        if not rwset[u] and not roset[u] then roset[u] = true; ro[#ro + 1] = u end
+    end
+    return rw, ro, rwset, roset
+end
+
+local function collect_netshare(c)
     local d = {
-        installed = false,
-        running = false,
-        enabled = false,
-        port = "6086",
-        root = "/mnt",
-        user = "",
-        read_only = false,
-        allow_wan = false,
-        https = false
+        enabled = true,
+        workgroup = "WORKGROUP",
+        description = "Xiaobao NAS",
+        ftp_port = "21",
+        ftps = false,
+        smb_running = false,
+        ftp_running = false,
+        samba = {},
+        webdav = {},
+        ftp = {},
+        has_shares = false,
+        has_users = false,
     }
-    -- 用 foreach 而不是 get(cfg, section)：前者在本镜像的 ubus-uci 链路上
-    -- 已被 Samba 分支验证可用，且能一次性拿到整段配置。
+
     pcall(function()
-        c:foreach("gowebdav", "gowebdav", function(s)
-            d.installed = true
-            d.enabled   = (s.enable == "1")
-            d.port      = s.listen_port or d.port
-            d.root      = s.root_dir or d.root
-            d.user      = s.username or ""
-            d.read_only = (s.read_only == "1")
-            d.allow_wan = (s.allow_wan == "1")
-            d.https     = (s.use_https == "1")
-            return false   -- 单实例配置，取第一个即可
+        c:foreach("netshare", "netshare", function(s)
+            if s.enabled ~= nil then d.enabled = (s.enabled == "1") end
+            d.workgroup = s.workgroup or d.workgroup
+            d.description = s.description or d.description
+            d.ftp_port = s.ftp_port or d.ftp_port
+            d.ftps = (s.ftps == "1")
         end)
     end)
-    -- 只认官方单实例对应的端口（UniShare 也会跑 gowebdav 多实例，不能用 pgrep gowebdav）
-    d.running = (sys.call(string.format(
-        "pgrep -f 'gowebdav .*-http :%s( |$)' >/dev/null 2>&1", d.port)) == 0)
+
+    pcall(function()
+        c:foreach("netshare", "user", function(s)
+            d.has_users = true
+        end)
+    end)
+
+    local webdav = {}
+    pcall(function()
+        c:foreach("netshare", "share", function(s)
+            d.has_shares = true
+            local name = s.name or "-"
+            local path = s.path or "-"
+            local active = d.enabled and (s.enabled ~= "0")
+            local rw, ro, rwset, roset = split_roles(s)
+
+            if active and s.samba == "1" then
+                d.samba[#d.samba + 1] = {
+                    name = name,
+                    path = path,
+                    rw = rw,
+                    ro = ro,
+                    browseable = (s.browseable ~= "0"),
+                }
+            end
+
+            if active and s.webdav == "1" and type(s.webdav_ports) == "string" then
+                for pair in s.webdav_ports:gmatch("%S+") do
+                    local u, port = pair:match("^([^=]+)=(%d+)$")
+                    if u and port then
+                        local is_ro = (not rwset[u]) and roset[u] == true
+                        local up = running(string.format("pgrep -f 'gowebdav .*-http :%s( |$)'", port))
+                        webdav[#webdav + 1] = {
+                            share = name,
+                            user = u,
+                            port = port,
+                            readonly = is_ro,
+                            running = up,
+                        }
+                    end
+                end
+            end
+
+            if active and s.ftp == "1" then
+                d.ftp[#d.ftp + 1] = { name = name, rw = rw, ro = ro }
+            end
+        end)
+    end)
+    d.webdav = webdav
+
+    d.smb_running = running("pgrep -f '/usr/sbin/smbd|smbd -F'")
+    d.ftp_running = running("pgrep -f '/usr/sbin/vsftpd'")
+
     return d
 end
 
 local function collect_nfs(c)
     local d = {
         -- 24.10: nfs-kernel-server 提供 /usr/sbin/rpc.nfsd；配置在 /etc/config/nfs
-        -- （旧实现误判 nfsd.nfsd，导致装了 NFS 也显示未安装）
         installed = (sys.call("test -x /usr/sbin/rpc.nfsd >/dev/null 2>&1") == 0),
         enabled = false,
-        exports = {}
+        exports = {},
     }
     pcall(function()
         c:foreach("nfs", "share", function(s)
@@ -111,8 +158,7 @@ end
 function action_overview()
     local c = uci.cursor()
     luci.template.render("share_overview/overview", {
-        samba = collect_samba(c),
-        webdav = collect_gowebdav(c),
-        nfs = collect_nfs(c)
+        netshare = collect_netshare(c),
+        nfs = collect_nfs(c),
     })
 end

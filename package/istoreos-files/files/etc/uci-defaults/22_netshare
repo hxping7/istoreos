@@ -1,0 +1,309 @@
+#!/bin/sh
+# 22_netshare —— 旧共享配置（samba4 / unishare / gowebdav）迁移到统一的 /etc/config/netshare
+# 规则见 docs/统一网络共享-开发契约.md §5.2。始终 exit 0。
+
+BACKUP_DIR="/etc/netshare-migrate.bak"
+NETSHARE_CFG="/etc/config/netshare"
+SAMBA_CFG="/etc/config/samba4"
+UNI_CFG="/etc/config/unishare"
+GW_CFG="/etc/config/gowebdav"
+
+_log() {
+	logger -t netshare-migrate "$*" 2>/dev/null
+	return 0
+}
+
+# 列出某配置文件里指定类型的 section 寻址串（命名段=段名；匿名段=@type[idx]）
+ns_sections() {
+	uci -q show "$1" 2>/dev/null | sed -n "s/^$1\.\([^.=]*\)=$2\$/\1/p"
+}
+
+# 按 name 找 netshare user 段并打印段寻址串
+ns_find_user() {
+	local want="$1" sec
+	[ -n "$want" ] || return 1
+	for sec in $(ns_sections netshare user); do
+		if [ "$(uci -q get "netshare.$sec.name")" = "$want" ]; then
+			printf '%s\n' "$sec"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# 新增 user（已存在同名则跳过）
+ns_add_user() {
+	local name="$1" pw="$2" sec
+	[ -n "$name" ] || return 0
+	ns_find_user "$name" >/dev/null && return 0
+	sec="$(uci -q add netshare user)" || return 0
+	[ -n "$sec" ] || return 0
+	uci -q set "netshare.$sec.name=$name"
+	uci -q set "netshare.$sec.password=$pw"
+	return 0
+}
+
+# 按 name 找 netshare share 段；找不到再按 path 找；打印段寻址串
+ns_find_share() {
+	local want_name="$1" want_path="$2" sec sn sp
+	if [ -n "$want_name" ]; then
+		for sec in $(ns_sections netshare share); do
+			sn="$(uci -q get "netshare.$sec.name")"
+			if [ "$sn" = "$want_name" ]; then
+				printf '%s\n' "$sec"
+				return 0
+			fi
+		done
+	fi
+	if [ -n "$want_path" ]; then
+		for sec in $(ns_sections netshare share); do
+			sp="$(uci -q get "netshare.$sec.path")"
+			if [ "$sp" = "$want_path" ]; then
+				printf '%s\n' "$sec"
+				return 0
+			fi
+		done
+	fi
+	return 1
+}
+
+# 把用户追加进 share 的 list 选项（精确词匹配，已存在则跳过）
+ns_list_add() {
+	local sec="$1" opt="$2" user="$3" cur
+	[ -n "$user" ] || return 0
+	cur="$(uci -q get "netshare.$sec.$opt" 2>/dev/null)"
+	case " $(printf '%s' "$cur" | tr ',' ' ') " in
+		*" $user "*) return 0 ;;
+	esac
+	uci -q add_list "netshare.$sec.$opt=$user"
+	return 0
+}
+
+ns_norm_list() {
+	printf '%s' "$1" | tr ',' ' '
+}
+
+# ---------------------------------------------------------------------------
+# 1. 备份旧配置（已存在备份不覆盖）
+# ---------------------------------------------------------------------------
+mkdir -p "$BACKUP_DIR" 2>/dev/null
+for f in "$SAMBA_CFG" "$UNI_CFG" "$GW_CFG"; do
+	[ -f "$f" ] || continue
+	b="$BACKUP_DIR/$(basename "$f")"
+	[ -e "$b" ] || cp -f "$f" "$b" 2>/dev/null
+done
+
+# ---------------------------------------------------------------------------
+# 2. 判断是否需要迁移（netshare 不存在 或 没有任何 config share/user 段）
+# ---------------------------------------------------------------------------
+need_migrate=0
+if [ ! -f "$NETSHARE_CFG" ]; then
+	need_migrate=1
+elif ! grep -Eq '^[[:space:]]*config[[:space:]]+(share|user)([[:space:]]|$)' "$NETSHARE_CFG" 2>/dev/null; then
+	need_migrate=1
+fi
+
+if [ "$need_migrate" = "1" ]; then
+	if [ ! -f "$NETSHARE_CFG" ]; then
+		cat > "$NETSHARE_CFG" <<'EOF'
+config netshare 'main'
+	option enabled '1'
+	option workgroup 'WORKGROUP'
+	option description 'Xiaobao NAS'
+	option ftp_port '21'
+	option ftps '0'
+	option webdav_base_port '6086'
+EOF
+	fi
+	# 确保 main 段存在（老文件可能存在但没有 main）
+	grep -Eq "^[[:space:]]*config[[:space:]]+netshare[[:space:]]+'main'" "$NETSHARE_CFG" 2>/dev/null ||
+		uci -q set netshare.main=netshare
+
+	# ---- 2a. samba4 全局 ----
+	if [ -f "$SAMBA_CFG" ]; then
+		for sec in $(ns_sections samba4 samba); do
+			wg="$(uci -q get "samba4.$sec.workgroup" 2>/dev/null)"
+			[ -n "$wg" ] && uci -q set "netshare.main.workgroup=$wg"
+			ds="$(uci -q get "samba4.$sec.description" 2>/dev/null)"
+			[ -n "$ds" ] && uci -q set "netshare.main.description=$ds"
+			break
+		done
+	fi
+
+	# ---- 2b. samba4 sambauser -> netshare user（按 name 去重）----
+	if [ -f "$SAMBA_CFG" ]; then
+		for sec in $(ns_sections samba4 sambauser); do
+			nm="$(uci -q get "samba4.$sec.name" 2>/dev/null)"
+			pw="$(uci -q get "samba4.$sec.password" 2>/dev/null)"
+			ns_add_user "$nm" "$pw"
+		done
+	fi
+
+	# ---- 2c. samba4 sambashare -> netshare share ----
+	if [ -f "$SAMBA_CFG" ]; then
+		for sec in $(ns_sections samba4 sambashare); do
+			nm="$(uci -q get "samba4.$sec.name" 2>/dev/null)"
+			pa="$(uci -q get "samba4.$sec.path" 2>/dev/null)"
+			[ -n "$nm" ] || continue
+			[ -n "$pa" ] || continue
+			ns_find_share "$nm" "" >/dev/null && continue
+
+			wl="$(ns_norm_list "$(uci -q get "samba4.$sec.write_list" 2>/dev/null)")"
+			rl="$(ns_norm_list "$(uci -q get "samba4.$sec.read_list" 2>/dev/null)")"
+			us="$(ns_norm_list "$(uci -q get "samba4.$sec.users" 2>/dev/null)")"
+			ro_flag="$(uci -q get "samba4.$sec.read_only" 2>/dev/null)"
+			rw_only=""
+			ro_only=""
+			u=""
+			case "$ro_flag" in
+				yes|true|on|1) ro_flag=1 ;;
+				*) ro_flag=0 ;;
+			esac
+			if [ -z "$wl" ] && [ -n "$us" ]; then
+				# 旧配置只有 users（Allowed users）：非只读 -> 全算 rw；只读 -> 全算 ro
+				if [ "$ro_flag" = "1" ]; then
+					ro_only="$us"
+				else
+					rw_only="$us"
+				fi
+			else
+				rw_only="$wl"
+				ro_only="$rl"
+				if [ "$ro_flag" = "1" ] && [ -n "$us" ]; then
+					# 只读共享 + write_list：write_list 是 rw，users 里其余的进 ro
+					for u in $us; do
+						case " $wl " in
+							*" $u "*) ;;
+							*) ro_only="${ro_only:+$ro_only }$u" ;;
+						esac
+					done
+				fi
+			fi
+
+			nsec="$(uci -q add netshare share)" || continue
+			[ -n "$nsec" ] || continue
+			en="$(uci -q get "samba4.$sec.enabled" 2>/dev/null)"
+			[ -n "$en" ] || en=1
+			fr="$(uci -q get "samba4.$sec.force_root" 2>/dev/null)"
+			[ -n "$fr" ] || fr=1
+			cm="$(uci -q get "samba4.$sec.create_mask" 2>/dev/null)"
+			[ -n "$cm" ] || cm=0666
+			dm="$(uci -q get "samba4.$sec.dir_mask" 2>/dev/null)"
+			[ -n "$dm" ] || dm=0777
+			br="$(uci -q get "samba4.$sec.browseable" 2>/dev/null)"
+			[ -n "$br" ] || br=1
+			gk="$(uci -q get "samba4.$sec.guest_ok" 2>/dev/null)"
+			[ -n "$gk" ] || gk=0
+
+			uci -q set "netshare.$nsec.enabled=$en"
+			uci -q set "netshare.$nsec.name=$nm"
+			uci -q set "netshare.$nsec.path=$pa"
+			uci -q set "netshare.$nsec.samba=1"
+			uci -q set "netshare.$nsec.webdav=0"
+			uci -q set "netshare.$nsec.ftp=0"
+			uci -q set "netshare.$nsec.force_root=$fr"
+			uci -q set "netshare.$nsec.create_mask=$cm"
+			uci -q set "netshare.$nsec.dir_mask=$dm"
+			uci -q set "netshare.$nsec.browseable=$br"
+			uci -q set "netshare.$nsec.guest_ok=$gk"
+
+			for u in $rw_only; do
+				ns_list_add "$nsec" rw_users "$u"
+			done
+			for u in $ro_only; do
+				case " $rw_only " in
+					*" $u "*) continue ;;
+				esac
+				ns_list_add "$nsec" ro_users "$u"
+			done
+		done
+	fi
+
+	# ---- 2d. unishare share -> 合并进同名/同路径 share，补 webdav=1 ----
+	if [ -f "$UNI_CFG" ]; then
+		for sec in $(ns_sections unishare share); do
+			en="$(uci -q get "unishare.$sec.enabled" 2>/dev/null)"
+			[ "$en" = "0" ] && continue
+			nm="$(uci -q get "unishare.$sec.name" 2>/dev/null)"
+			pa="$(uci -q get "unishare.$sec.path" 2>/dev/null)"
+			un="$(uci -q get "unishare.$sec.username" 2>/dev/null)"
+			upw="$(uci -q get "unishare.$sec.password" 2>/dev/null)"
+			rwf="$(uci -q get "unishare.$sec.rw" 2>/dev/null)"
+			rof="$(uci -q get "unishare.$sec.read_only" 2>/dev/null)"
+			[ -n "$nm" ] || nm="$(basename "$pa" 2>/dev/null)"
+			[ -n "$nm" ] || continue
+			[ -n "$un" ] && ns_add_user "$un" "$upw"
+
+			target="$(ns_find_share "$nm" "$pa")"
+			if [ -z "$target" ]; then
+				target="$(uci -q add netshare share)" || continue
+				[ -n "$target" ] || continue
+				uci -q set "netshare.$target.enabled=1"
+				uci -q set "netshare.$target.name=$nm"
+				uci -q set "netshare.$target.path=$pa"
+				uci -q set "netshare.$target.samba=0"
+				uci -q set "netshare.$target.webdav=0"
+				uci -q set "netshare.$target.ftp=0"
+			fi
+			uci -q set "netshare.$target.webdav=1"
+
+			if [ -n "$un" ]; then
+				isro=0
+				case "$rwf" in
+					ro|RO|readonly|read-only|readonly) isro=1 ;;
+				esac
+				case "$rof" in
+					1|yes|true|on) isro=1 ;;
+				esac
+				if [ "$isro" = "1" ]; then
+					ns_list_add "$target" ro_users "$un"
+				else
+					ns_list_add "$target" rw_users "$un"
+				fi
+			fi
+		done
+	fi
+
+	# ---- 2e. gowebdav 单实例：仅 enable=1 时迁移 ----
+	if [ -f "$GW_CFG" ]; then
+		for sec in $(ns_sections gowebdav gowebdav); do
+			en="$(uci -q get "gowebdav.$sec.enable" 2>/dev/null)"
+			[ -n "$en" ] || en="$(uci -q get "gowebdav.$sec.enabled" 2>/dev/null)"
+			[ "$en" = "1" ] || continue
+			root="$(uci -q get "gowebdav.$sec.root_dir" 2>/dev/null)"
+			[ -n "$root" ] || root="/mnt"
+			un="$(uci -q get "gowebdav.$sec.username" 2>/dev/null)"
+			upw="$(uci -q get "gowebdav.$sec.password" 2>/dev/null)"
+			nm="$(basename "$root" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
+			[ -n "$nm" ] || nm="webdav"
+			[ -n "$un" ] && ns_add_user "$un" "$upw"
+			target="$(ns_find_share "$nm" "$root")"
+			if [ -z "$target" ]; then
+				target="$(uci -q add netshare share)" || continue
+				[ -n "$target" ] || continue
+				uci -q set "netshare.$target.enabled=1"
+				uci -q set "netshare.$target.name=$nm"
+				uci -q set "netshare.$target.path=$root"
+				uci -q set "netshare.$target.samba=0"
+				uci -q set "netshare.$target.webdav=0"
+				uci -q set "netshare.$target.ftp=0"
+			fi
+			uci -q set "netshare.$target.webdav=1"
+			[ -n "$un" ] && ns_list_add "$target" rw_users "$un"
+		done
+	fi
+
+	uci -q commit netshare 2>/dev/null
+fi
+
+# ---------------------------------------------------------------------------
+# 3. 始终执行：停用旧 init、启用 netshare、删除活跃旧配置
+# ---------------------------------------------------------------------------
+for svc in samba4 unishare gowebdav vsftpd; do
+	[ -f "/etc/init.d/$svc" ] && "/etc/init.d/$svc" disable >/dev/null 2>&1
+done
+[ -f /etc/init.d/netshare ] && /etc/init.d/netshare enable >/dev/null 2>&1
+
+rm -f "$UNI_CFG" "$GW_CFG" "$SAMBA_CFG" 2>/dev/null
+
+exit 0
