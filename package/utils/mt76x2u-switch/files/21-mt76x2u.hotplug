@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$ACTION" = "add" ] || exit 0
+case "$PRODUCT" in
+	*2870*) /usr/sbin/mt76x2u-autoswitch.sh & ;;
+esac

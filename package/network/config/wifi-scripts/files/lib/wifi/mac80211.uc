@@ -20,7 +20,7 @@ function radio_exists(path, macaddr, phy, radio) {
 			continue;
 		if (radio != null && int(s.radio) != radio)
 			continue;
-		if (s.macaddr & lc(s.macaddr) == lc(macaddr))
+		if (s.macaddr && lc(s.macaddr) == lc(macaddr))
 			return true;
 		if (s.phy == phy)
 			return true;
@@ -73,8 +73,12 @@ for (let phy_name, phy in board.wlan) {
 			continue;
 
 		let id = `phy='${phy_name}'`;
-		if (match(phy_name, /^phy[0-9]/))
-			id = `path='${phy.path}'`;
+		if (match(phy_name, /^phy[0-9]/)) {
+			if (match(phy.path, /\/usb[0-9]+\//))
+				id = `macaddr='${macaddr}'`;
+			else
+				id = `path='${phy.path}'`;
+		}
 
 		band_name = lc(band_name);
 

@@ -1,1 +1,5 @@
+#!/bin/sh
+case "$PRODUCT" in
+	*2870*) exit 0 ;;
+esac
 /etc/init.d/usbmode start
