@@ -2,6 +2,50 @@
 local st = self.status or {}
 local webdav = st.webdav or {}
 %>
+<style>
+/* 共享条目表（#cbi-netshare-share）有 13 列，主题给 .cbi-dynlist 等设了 15~18rem 最小宽度、
+   表头 nowrap 且留白较大，宽屏也会被撑出容器。这里只对本页的共享表做紧凑化，不影响其他页面。 */
+#cbi-netshare-share { overflow-x: auto; }
+#cbi-netshare-share .tr > .th,
+#cbi-netshare-share .tr > .td { padding: 4px 3px; font-size: 12px; line-height: 1.25; box-sizing: border-box; vertical-align: middle; }
+#cbi-netshare-share .tr.cbi-section-table-titles > .th { white-space: normal; overflow-wrap: anywhere; text-align: center; padding: 5px 2px; font-weight: 600; }
+#cbi-netshare-share .cbi-checkbox { margin: 0 1px; }
+#cbi-netshare-share .cbi-value-field > div { min-width: 0; }
+#cbi-netshare-share .cbi-input-text,
+#cbi-netshare-share input[type="text"] { width: 100%; min-width: 0 !important; box-sizing: border-box; padding: 3px 4px; height: auto; font-size: 12px; line-height: 1.3; }
+#cbi-netshare-share input[type="checkbox"] { margin: 0; vertical-align: middle; }
+#cbi-netshare-share .ns-path-picker { gap: 3px !important; }
+#cbi-netshare-share .ns-path-picker .cbi-input-text { flex: 1 1 40px; min-width: 0 !important; }
+#cbi-netshare-share .ns-path-picker .cbi-button { flex: 0 0 auto; padding: 3px 4px; font-size: 11px; line-height: 1.3; white-space: nowrap; }
+#cbi-netshare-share .cbi-dynlist { display: flex; flex-direction: column; gap: 2px; width: 100% !important; min-width: 0 !important; max-width: none !important; min-height: 0; height: auto; }
+#cbi-netshare-share .cbi-dynlist > .item { width: 100%; max-width: none !important; margin: 0; }
+#cbi-netshare-share .cbi-dynlist > .item > span { min-width: 0 !important; margin: 0; padding: 1px 1.15rem 1px 4px; font-size: 12px; line-height: 1.3; box-sizing: border-box; word-break: break-all; }
+#cbi-netshare-share .cbi-dynlist > .item::after { top: 0; bottom: 0; width: 1.1rem !important; height: auto; margin: 0 !important; padding: 0 !important; font-size: .95rem !important; line-height: 1.6; }
+#cbi-netshare-share .cbi-dynlist > .add-item { display: flex; flex-wrap: nowrap; width: 100% !important; min-width: 0 !important; }
+#cbi-netshare-share .cbi-dynlist > .add-item > input { flex: 1 1 auto; width: auto !important; min-width: 0 !important; padding: 3px 4px; font-size: 12px; line-height: 1.3; }
+#cbi-netshare-share .cbi-dynlist > .add-item > .cbi-button-add { flex: 0 0 auto; padding: 0 5px !important; margin: 0 0 0 1px !important; font-size: 1rem !important; line-height: 1.5; }
+#cbi-netshare-share .td.cbi-section-actions { width: auto; padding: 4px 2px; }
+#cbi-netshare-share .td.cbi-section-actions > div > * { margin: 0 !important; }
+#cbi-netshare-share .td.cbi-section-actions .cbi-button-remove { padding: 2px 6px; font-size: 12px; line-height: 1.3; }
+@media (min-width: 1153px) {
+	#cbi-netshare-share table.cbi-section-table { table-layout: fixed; width: 100%; min-width: 0; }
+	/* 列宽按表头顺序：已启用/名称/目录/Samba/WebDAV/FTP/读写用户/只读用户/可浏览/允许访客/强制以root身份访问/创建文件权限掩码/目录权限掩码/操作 */
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(1) { width: 4.4% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(2) { width: 7.3% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(3) { width: 14.8% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(4) { width: 5.5% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(5) { width: 6.2% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(6) { width: 4.6% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(7) { width: 10.5% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(8) { width: 10.5% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(9) { width: 5.2% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(10) { width: 5.7% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(11) { width: 7.3% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(12) { width: 6.6% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(13) { width: 6.4% !important; }
+	#cbi-netshare-share .tr.cbi-section-table-titles > .th:nth-child(14) { width: 5% !important; }
+}
+</style>
 <fieldset class="cbi-section">
 	<legend><%:Status%></legend>
 	<div class="cbi-value">
